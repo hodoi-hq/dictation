@@ -1,0 +1,348 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { registerHooks } from 'node:module';
+
+// Resolve extensionless relative TypeScript imports when loading src directly under Node.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('.') && !/\.[a-z0-9]+$/i.test(specifier)) {
+      try {
+        return nextResolve(`${specifier}.ts`, context);
+      } catch {
+        // fall through to Node's resolver
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { normalize, generateDiff } = await import('../src/services/diffService.ts');
+const {
+  parseSrt,
+  parseSrtToPracticeItems,
+  parseEnglishSrtToPracticeItems,
+} = await import('../src/services/srtParserService.ts');
+const { calculateWER, calculateCER } = await import('../src/services/metrics.ts');
+const { VaultService } = await import('../src/services/vaultService.ts');
+const { CONSENT_VERSION } = await import('../src/services/hodoiAuth.ts');
+const {
+  hashActivityId,
+  enqueueActivity,
+  flushActivityQueue,
+  getQueuedActivityEvents,
+  getPendingActivityCount,
+  clearActivityQueue,
+  MAX_QUEUE_ITEMS,
+} = await import('../src/services/activitySync.ts');
+
+const baseSession = {
+  subject: 'user-123',
+  displayName: 'Test User',
+  mode: 'connect',
+  issuer: 'https://connect.hodoi.example',
+  accessToken: 'test-access-token',
+  consentVersion: CONSENT_VERSION,
+  consentedAt: '2026-12-26T00:00:00.000Z',
+};
+
+beforeEach(() => {
+  clearActivityQueue();
+});
+
+test('diffService normalizes punctuation and whitespace', () => {
+  assert.equal(normalize('Hello, World! 你好，世界！'), 'helloworld你好世界');
+});
+
+test('diffService reports correct, extra, and missing segments', () => {
+  assert.deepEqual(generateDiff('Hello, world!', 'hello world'), [
+    { text: 'helloworld', status: 'correct' },
+  ]);
+  assert.deepEqual(generateDiff('abx', 'ab'), [
+    { text: 'ab', status: 'correct' },
+    { text: 'x', status: 'missing' },
+  ]);
+  assert.deepEqual(generateDiff('ab', 'abx'), [
+    { text: 'ab', status: 'correct' },
+    { text: 'x', status: 'extra' },
+  ]);
+  const mixed = generateDiff('abcd', 'axcd');
+  assert.equal(mixed.map((segment) => segment.text).join('').includes('x'), true);
+  for (let i = 1; i < mixed.length; i++) {
+    assert.notEqual(mixed[i].status, mixed[i - 1].status);
+  }
+});
+
+test('srtParserService parses SRT cues with timestamps and pinyin', () => {
+  const cues = parseSrt(`1
+00:00:01,577 --> 00:00:02,277
+第一课
+Dì yī kè
+
+2
+00:00:02,887 --> 00:00:05,407
+周末你有什么打算？
+Zhōumò nǐ yǒu shénme dǎsuàn?`);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].id, 1);
+  assert.equal(cues[0].text, '第一课');
+  assert.equal(cues[0].pinyin, 'Dì yī kè');
+  assert.ok(Math.abs(cues[0].startTime - 1.577) < 0.0001);
+  assert.ok(Math.abs(cues[0].endTime - 2.277) < 0.0001);
+  assert.equal(cues[1].text, '周末你有什么打算？');
+});
+
+test('srtParserService parses Chinese 4-line practice blocks', () => {
+  const items = parseSrtToPracticeItems(`00:01,577 --> 00:02,277
+第一课
+Dì yī kè
+Bài 1
+
+00:02,887 --> 00:05,407
+周末你有什么打算？
+Zhōumò nǐ yǒu shénme dǎsuàn?
+Cuối tuần bạn có dự định gì?`);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].hanzi, '第一课');
+  assert.equal(items[0].pinyin, 'Dì yī kè');
+  assert.equal(items[0].vietnamese, 'Bài 1');
+  assert.ok(Math.abs(items[0].timestamp - 1.577) < 0.0001);
+  assert.ok(Math.abs(items[0].endTime - 2.277) < 0.0001);
+  assert.equal(items[1].vietnamese, 'Cuối tuần bạn có dự định gì?');
+  assert.throws(() => parseSrtToPracticeItems('00:01,000 --> 00:02,000\nonly two lines'), /4 lines/);
+});
+
+test('srtParserService parses English SRT with optional Vietnamese translation', () => {
+  const items = parseEnglishSrtToPracticeItems(`1
+00:00:00,690 --> 00:00:04,770
+I've been meaning to ask you for some advice about restaurants.
+Tôi định hỏi ý kiến cậu về mấy quán ăn.
+
+2
+00:00:04,770 --> 00:00:07,000
+Hello, this is 6 Minute English
+from BBC Learning English.`);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].english, "I've been meaning to ask you for some advice about restaurants.");
+  assert.equal(items[0].vietnamese, 'Tôi định hỏi ý kiến cậu về mấy quán ăn.');
+  assert.equal(items[1].english, 'Hello, this is 6 Minute English from BBC Learning English.');
+  assert.equal(items[1].vietnamese, '');
+});
+
+test('WER and CER math is correct and exposed by VaultService', () => {
+  assert.equal(calculateWER('the quick brown fox', 'the quick fox'), 0.25);
+  assert.equal(calculateWER('the quick brown fox', 'the quick brown fox'), 0);
+  assert.equal(calculateCER('你好世界', '你好世'), 0.25);
+  assert.equal(calculateCER('你好世界', '你好世界'), 0);
+  assert.equal(VaultService.calculateWER('a b c', 'a x c'), calculateWER('a b c', 'a x c'));
+  assert.equal(VaultService.calculateCER('你好世界', '你好世'), calculateCER('你好世界', '你好世'));
+});
+
+test('hashActivityId returns a SHA-256 hex prefix and never the raw path', async () => {
+  const raw = 'C:\\Users\\alice\\Vaults\\secret-lesson-42.mp3';
+  const hashed = await hashActivityId(raw);
+  const expected = createHash('sha256').update(raw).digest('hex').slice(0, 16);
+  assert.equal(hashed, expected);
+  assert.equal(hashed.length, 16);
+  assert.equal(hashed.includes('secret'), false);
+  assert.equal(hashed.includes('alice'), false);
+});
+
+test('enqueueActivity stores only privacy-preserving fields without path or filename leakage', async () => {
+  const rawPath = 'C:\\Users\\alice\\Vaults\\secret-lesson-42.mp3';
+  const event = await enqueueActivity(
+    {
+      rawActivityId: rawPath,
+      completionId: 'completion-1',
+      durationSec: 123.6,
+      blocksSolved: 12,
+      accuracyPct: 91.234,
+      errorRate: 0.08765,
+      metricType: 'WER',
+      language: 'english',
+      completedAt: '2026-12-26T10:00:00.000Z',
+    },
+    baseSession,
+  );
+
+  assert.ok(event);
+  assert.deepEqual(Object.keys(event).sort(), [
+    'accuracy_pct',
+    'activity_id',
+    'blocks_solved',
+    'completed_at',
+    'completion_id',
+    'duration_sec',
+    'error_rate',
+    'id',
+    'language',
+    'metric_type',
+  ]);
+  assert.equal(typeof event.id, 'string');
+  assert.equal(event.completion_id, 'completion-1');
+  assert.equal(event.activity_id, await hashActivityId(rawPath));
+  assert.equal(event.duration_sec, 124);
+  assert.equal(event.blocks_solved, 12);
+  assert.equal(event.accuracy_pct, 91.23);
+  assert.equal(event.error_rate, 0.0877);
+  assert.equal(event.completed_at, '2026-12-26T10:00:00.000Z');
+
+  const serialized = JSON.stringify(getQueuedActivityEvents());
+  for (const secret of ['alice', 'Vaults', 'secret-lesson', '.mp3', 'Users']) {
+    assert.equal(serialized.includes(secret), false, `queue leaked ${secret}`);
+  }
+});
+
+test('enqueueActivity deduplicates by completion_id', async () => {
+  const input = {
+    rawActivityId: 'lesson-1',
+    completionId: 'same-completion',
+    durationSec: 60,
+    blocksSolved: 5,
+  };
+  const first = await enqueueActivity(input, baseSession);
+  const second = await enqueueActivity(input, baseSession);
+  assert.equal(getPendingActivityCount(), 1);
+  assert.equal(second.id, first.id);
+  assert.equal(getQueuedActivityEvents().length, 1);
+});
+
+test('queue is bounded to 500 items with FIFO eviction', async () => {
+  assert.equal(MAX_QUEUE_ITEMS, 500);
+  for (let i = 0; i < 505; i++) {
+    await enqueueActivity(
+      {
+        rawActivityId: `raw-${i}`,
+        completionId: `completion-${i}`,
+        durationSec: i,
+        blocksSolved: 1,
+      },
+      baseSession,
+    );
+  }
+  const queue = getQueuedActivityEvents();
+  assert.equal(queue.length, 500);
+  assert.equal(queue[0].completion_id, 'completion-5');
+  assert.equal(queue[queue.length - 1].completion_id, 'completion-504');
+});
+
+test('enqueue and flush enforce the current consent version and connect mode', async () => {
+  let fetchCalls = 0;
+  const mockFetch = async () => {
+    fetchCalls++;
+    return { ok: true, status: 200 };
+  };
+
+  const staleSession = { ...baseSession, consentVersion: 'old-version' };
+  const refused = await enqueueActivity(
+    { rawActivityId: 'lesson', completionId: 'c-stale', durationSec: 10, blocksSolved: 1 },
+    staleSession,
+  );
+  assert.equal(refused, null);
+  assert.equal(getPendingActivityCount(), 0);
+
+  const localSession = { ...baseSession, mode: 'local_rehearsal', accessToken: undefined };
+  const localRefused = await enqueueActivity(
+    { rawActivityId: 'lesson', completionId: 'c-local', durationSec: 10, blocksSolved: 1 },
+    localSession,
+  );
+  assert.equal(localRefused, null);
+  assert.equal(getPendingActivityCount(), 0);
+
+  const ok = await enqueueActivity(
+    { rawActivityId: 'lesson', completionId: 'c-ok', durationSec: 10, blocksSolved: 1 },
+    baseSession,
+  );
+  assert.ok(ok);
+
+  const staleFlush = await flushActivityQueue(staleSession, mockFetch);
+  assert.equal(staleFlush.sent, 0);
+  assert.equal(staleFlush.pending, 1);
+  assert.equal(fetchCalls, 0);
+
+  const localFlush = await flushActivityQueue(localSession, mockFetch);
+  assert.equal(localFlush.sent, 0);
+  assert.equal(localFlush.pending, 1);
+  assert.equal(fetchCalls, 0);
+});
+
+test('flushActivityQueue posts CloudEvents to HODOI Connect and empties the queue', async () => {
+  const rawPath = '/home/alice/private/vault/secret-audio.mp3';
+  await enqueueActivity(
+    {
+      rawActivityId: rawPath,
+      completionId: 'completion-sync',
+      durationSec: 45,
+      blocksSolved: 3,
+      accuracyPct: 100,
+      errorRate: 0,
+      metricType: 'CER',
+      language: 'chinese',
+    },
+    baseSession,
+  );
+
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 200 };
+  };
+
+  const result = await flushActivityQueue(baseSession, mockFetch);
+  assert.equal(result.sent, 1);
+  assert.equal(result.pending, 0);
+  assert.equal(getPendingActivityCount(), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://connect.hodoi.example/connect/v1/events');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer test-access-token');
+  assert.match(calls[0].init.headers['Content-Type'], /cloudevents\+json/);
+
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.specversion, '1.0');
+  assert.equal(body.type, 'hodoi.activity.completed.v1');
+  assert.equal(body.subject, 'user-123');
+  assert.equal(body.data.completion_id, 'completion-sync');
+  assert.equal(body.data.activity_id, await hashActivityId(rawPath));
+  assert.equal(body.data.metric_type, 'CER');
+  assert.equal(body.data.language, 'chinese');
+  assert.equal(JSON.stringify(body).includes('secret-audio'), false);
+  assert.equal(JSON.stringify(body).includes('/home/alice'), false);
+
+  const again = await flushActivityQueue(baseSession, mockFetch);
+  assert.equal(again.sent, 0);
+  assert.equal(calls.length, 1);
+});
+
+test('flushActivityQueue keeps events queued when network fails and reports error', async () => {
+  await enqueueActivity(
+    { rawActivityId: 'lesson', completionId: 'c-offline', durationSec: 30, blocksSolved: 2 },
+    baseSession,
+  );
+
+  const failingFetch = async () => {
+    throw new Error('network down');
+  };
+  const failed = await flushActivityQueue(baseSession, failingFetch);
+  assert.equal(failed.sent, 0);
+  assert.equal(failed.pending, 1);
+  assert.equal(failed.error, 'network down');
+  assert.equal(getPendingActivityCount(), 1);
+
+  const retryFetch = async () => ({ ok: true, status: 200 });
+  const retried = await flushActivityQueue(baseSession, retryFetch);
+  assert.equal(retried.sent, 1);
+  assert.equal(retried.pending, 0);
+});
+
+test('flushActivityQueue leaves events queued on a non-2xx response', async () => {
+  await enqueueActivity(
+    { rawActivityId: 'lesson', completionId: 'c-500', durationSec: 30, blocksSolved: 2 },
+    baseSession,
+  );
+  const result = await flushActivityQueue(baseSession, async () => ({ ok: false, status: 500 }));
+  assert.equal(result.sent, 0);
+  assert.equal(result.pending, 1);
+  assert.match(result.error, /500/);
+  assert.equal(getPendingActivityCount(), 1);
+});

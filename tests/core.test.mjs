@@ -25,7 +25,7 @@ const {
 } = await import('../src/services/srtParserService.ts');
 const { calculateWER, calculateCER } = await import('../src/services/metrics.ts');
 const { VaultService } = await import('../src/services/vaultService.ts');
-const { CONSENT_VERSION } = await import('../src/services/hodoiAuth.ts');
+const { CONSENT_VERSION, generatePkce } = await import('../src/services/hodoiAuth.ts');
 const {
   hashActivityId,
   enqueueActivity,
@@ -37,7 +37,7 @@ const {
 } = await import('../src/services/activitySync.ts');
 
 const baseSession = {
-  subject: 'user-123',
+  subject: '11111111-1111-4111-8111-111111111111',
   displayName: 'Test User',
   mode: 'connect',
   issuer: 'https://connect.hodoi.example',
@@ -146,6 +146,19 @@ test('hashActivityId returns a SHA-256 hex prefix and never the raw path', async
   assert.equal(hashed.length, 16);
   assert.equal(hashed.includes('secret'), false);
   assert.equal(hashed.includes('alice'), false);
+});
+
+test('generatePkce creates independent state, nonce and S256 verifier', async () => {
+  const first = await generatePkce();
+  const second = await generatePkce();
+  assert.match(first.codeVerifier, /^[\w-]{43}$/);
+  assert.match(first.codeChallenge, /^[\w-]{43}$/);
+  assert.match(first.state, /^[\w-]{22}$/);
+  assert.match(first.nonce, /^[\w-]{22}$/);
+  assert.notEqual(first.state, second.state);
+  assert.notEqual(first.nonce, second.nonce);
+  const digest = createHash('sha256').update(first.codeVerifier).digest('base64url');
+  assert.equal(first.codeChallenge, digest);
 });
 
 test('enqueueActivity stores only privacy-preserving fields without path or filename leakage', async () => {
@@ -268,10 +281,11 @@ test('enqueue and flush enforce the current consent version and connect mode', a
 
 test('flushActivityQueue posts CloudEvents to HODOI Connect and empties the queue', async () => {
   const rawPath = '/home/alice/private/vault/secret-audio.mp3';
+  const completionId = '22222222-2222-4222-8222-222222222222';
   await enqueueActivity(
     {
       rawActivityId: rawPath,
-      completionId: 'completion-sync',
+      completionId,
       durationSec: 45,
       blocksSolved: 3,
       accuracyPct: 100,
@@ -296,14 +310,46 @@ test('flushActivityQueue posts CloudEvents to HODOI Connect and empties the queu
   assert.equal(calls[0].url, 'https://connect.hodoi.example/connect/v1/events');
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer test-access-token');
-  assert.match(calls[0].init.headers['Content-Type'], /cloudevents\+json/);
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
 
   const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual(Object.keys(body).sort(), [
+    'data',
+    'id',
+    'source',
+    'specversion',
+    'subject',
+    'time',
+    'type',
+  ]);
   assert.equal(body.specversion, '1.0');
+  assert.match(body.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(body.type, 'hodoi.activity.completed.v1');
-  assert.equal(body.subject, 'user-123');
-  assert.equal(body.data.completion_id, 'completion-sync');
+  assert.equal(body.source, 'urn:hodoi:app:dictation');
+  assert.match(body.source, /^urn:hodoi:app:[a-z][a-z0-9-]{0,47}$/);
+  assert.equal(body.subject, `learner/${baseSession.subject}`);
+  assert.match(body.subject, /^learner\/[a-f0-9-]{36}$/);
+  assert.equal(new Date(body.time).toISOString(), body.time);
+
+  assert.deepEqual(Object.keys(body.data).sort(), [
+    'accuracy_pct',
+    'activity_id',
+    'blocks_solved',
+    'completion_id',
+    'duration_sec',
+    'error_rate',
+    'language',
+    'metric_type',
+  ]);
+  assert.equal(Object.hasOwn(body.data, 'id'), false);
+  assert.equal(Object.hasOwn(body.data, 'completed_at'), false);
+  assert.equal(body.data.completion_id, completionId);
   assert.equal(body.data.activity_id, await hashActivityId(rawPath));
+  assert.match(body.data.activity_id, /^[A-Za-z0-9_-]{1,80}$/);
+  assert.equal(body.data.duration_sec, 45);
+  assert.equal(body.data.blocks_solved, 3);
+  assert.equal(body.data.accuracy_pct, 100);
+  assert.equal(body.data.error_rate, 0);
   assert.equal(body.data.metric_type, 'CER');
   assert.equal(body.data.language, 'chinese');
   assert.equal(JSON.stringify(body).includes('secret-audio'), false);

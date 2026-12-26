@@ -159,17 +159,26 @@ export const flushActivityQueue = async (
     const cloudEvent = {
       specversion: '1.0',
       id: event.id,
-      source: 'urn:hodoi:dictation:desktop',
+      source: 'urn:hodoi:app:dictation',
       type: 'hodoi.activity.completed.v1',
       time: event.completed_at,
-      subject: session.subject,
-      data: event,
+      subject: `learner/${session.subject}`,
+      data: {
+        activity_id: event.activity_id,
+        completion_id: event.completion_id,
+        duration_sec: event.duration_sec,
+        blocks_solved: event.blocks_solved,
+        ...(event.accuracy_pct !== undefined ? { accuracy_pct: event.accuracy_pct } : {}),
+        ...(event.error_rate !== undefined ? { error_rate: event.error_rate } : {}),
+        ...(event.metric_type !== undefined ? { metric_type: event.metric_type } : {}),
+        ...(event.language !== undefined ? { language: event.language } : {}),
+      },
     };
     try {
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/cloudevents+json',
+          'Content-Type': 'application/json',
           Authorization: `Bearer ${session.accessToken}`,
         },
         body: JSON.stringify(cloudEvent),

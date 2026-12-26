@@ -88,13 +88,19 @@ const base64Url = (bytes: Uint8Array): string => {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
 
-export const generatePkce = async (): Promise<{ codeVerifier: string; codeChallenge: string; state: string }> => {
+export const generatePkce = async (): Promise<{
+  codeVerifier: string;
+  codeChallenge: string;
+  state: string;
+  nonce: string;
+}> => {
   const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
   const verifier = base64Url(verifierBytes);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   const challenge = base64Url(new Uint8Array(digest));
   const state = base64Url(crypto.getRandomValues(new Uint8Array(16)));
-  return { codeVerifier: verifier, codeChallenge: challenge, state };
+  const nonce = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+  return { codeVerifier: verifier, codeChallenge: challenge, state, nonce };
 };
 
 const saveSession = async (session: HodoiSession): Promise<void> => {
@@ -165,7 +171,7 @@ export const signInWithConnect = async (): Promise<HodoiSession> => {
     throw new Error('HODOI discovery returned invalid endpoints.');
   }
 
-  const { codeVerifier, codeChallenge, state } = await generatePkce();
+  const { codeVerifier, codeChallenge, state, nonce } = await generatePkce();
   const resource = `${issuer}/connect/v1`;
 
   const port = await invoke<number>('start_oauth_loopback');
@@ -178,6 +184,8 @@ export const signInWithConnect = async (): Promise<HodoiSession> => {
   authUrl.searchParams.set('scope', 'openid connect');
   authUrl.searchParams.set('resource', resource);
   authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('nonce', nonce);
+  authUrl.searchParams.set('prompt', 'login');
   authUrl.searchParams.set('code_challenge', codeChallenge);
   authUrl.searchParams.set('code_challenge_method', 'S256');
 

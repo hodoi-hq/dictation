@@ -20,8 +20,8 @@ interface AppShellProps {
   activeMetadata: VaultMetadata | null;
   onSelectVault: (vault: RecentVault) => void;
   onOpenFolder: () => void;
-  onOpenDefaultVault: () => void;
-  canOpenDefaultVault: boolean;
+  activeView: string;
+  onManageVaults: () => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   children: React.ReactNode;
@@ -36,8 +36,8 @@ const AppShell: React.FC<AppShellProps> = ({
   activeMetadata,
   onSelectVault,
   onOpenFolder,
-  onOpenDefaultVault,
-  canOpenDefaultVault,
+  activeView,
+  onManageVaults,
   focusMode,
   onToggleFocusMode,
   children,
@@ -147,19 +147,21 @@ const AppShell: React.FC<AppShellProps> = ({
               <PlusIcon className="w-4 h-4" />
               Open Folder
             </button>
-            {canOpenDefaultVault && (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenDefaultVault();
-                  setMobileOpen(false);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border border-transparent text-xs text-brand-text-dim hover:text-white hover:bg-white/5 transition-colors"
-              >
-                <FolderOpenIcon className="w-4 h-4" />
-                Default Vault
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                onManageVaults();
+                setMobileOpen(false);
+              }}
+              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border text-sm transition-colors ${
+                activeView === 'vault_library'
+                  ? 'bg-brand-accent/10 border-brand-accent/30 text-white'
+                  : 'border-transparent text-brand-text-dim hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <FolderOpenIcon className={`w-4 h-4 ${activeView === 'vault_library' ? 'text-brand-accent' : ''}`} />
+              Manage Vaults
+            </button>
           </div>
         </nav>
 

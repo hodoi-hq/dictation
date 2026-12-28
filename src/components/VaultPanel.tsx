@@ -87,13 +87,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   }, [vaultHandle, metadata, onUpdateMetadata]);
 
   const handleSaveDisplayName = useCallback(() => {
+    const trimmedName = displayName.trim();
     const updatedMetadata = {
       ...metadata,
-      folder_display_name: displayName,
+      folder_display_name: trimmedName,
       updated_at: new Date().toISOString()
     };
     onUpdateMetadata(updatedMetadata);
     VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
+    VaultService.renameRecentVault(metadata.folder_path, trimmedName);
     setEditingDisplayName(false);
   }, [metadata, displayName, vaultHandle, onUpdateMetadata]);
 

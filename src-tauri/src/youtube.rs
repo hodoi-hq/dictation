@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, Window};
+use tauri::{Emitter, Window};
 use url::Url;
 
 const ANDROID_USER_AGENT: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14)";
@@ -27,15 +27,44 @@ struct SelectedTrack {
     dictation_language: String,
 }
 
+fn validate_vault_folder_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Vault name cannot be empty.".to_string());
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err("Vault name cannot be \".\" or \"..\".".to_string());
+    }
+    if trimmed.chars().count() > 80 {
+        return Err("Vault name must be 80 characters or fewer.".to_string());
+    }
+    if trimmed.ends_with('.') || trimmed.ends_with(' ') {
+        return Err("Vault name cannot end with a period or space.".to_string());
+    }
+    if trimmed.chars().any(|ch| {
+        ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) {
+        return Err("Vault name contains characters that are not allowed in folder names.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
 #[tauri::command]
-pub fn ensure_default_vault(app: AppHandle) -> Result<String, String> {
-    let data_dir = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
-    let vault_dir = data_dir.join("vaults").join("default_vault");
-    std::fs::create_dir_all(&vault_dir)
-        .map_err(|e| format!("Failed to create default vault folder: {e}"))?;
+pub fn create_empty_vault(parent_dir: String, vault_name: String) -> Result<String, String> {
+    let clean_name = validate_vault_folder_name(&vault_name)?;
+    let parent_meta = std::fs::metadata(&parent_dir)
+        .map_err(|e| format!("Parent folder does not exist or cannot be read: {e}"))?;
+    if !parent_meta.is_dir() {
+        return Err("Selected parent location is not a folder.".to_string());
+    }
+    let vault_dir = PathBuf::from(&parent_dir).join(&clean_name);
+    if vault_dir.exists() {
+        return Err(format!(
+            "A folder named \"{clean_name}\" already exists in that location. Choose another name or use Open Existing Folder."
+        ));
+    }
+    std::fs::create_dir(&vault_dir)
+        .map_err(|e| format!("Failed to create vault folder: {e}"))?;
     Ok(vault_dir.to_string_lossy().into_owned())
 }
 
@@ -885,6 +914,28 @@ mod tests {
             value["kind"] = json!("asr");
         }
         value
+    }
+
+    #[test]
+    fn validates_vault_folder_names() {
+        assert_eq!(
+            validate_vault_folder_name("  English Listening  ").unwrap(),
+            "English Listening"
+        );
+        assert_eq!(
+            validate_vault_folder_name("BBC 6 Minute - English").unwrap(),
+            "BBC 6 Minute - English"
+        );
+        assert_eq!(
+            validate_vault_folder_name("Luyện nghe tiếng Việt").unwrap(),
+            "Luyện nghe tiếng Việt"
+        );
+        for invalid in ["", "   ", ".", "..", "a/b", "a\\b", "foo:bar", "trailing."] {
+            assert!(
+                validate_vault_folder_name(invalid).is_err(),
+                "expected invalid vault name: {invalid:?}"
+            );
+        }
     }
 
     #[test]

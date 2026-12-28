@@ -29,6 +29,8 @@ const App: React.FC = () => {
   const [heatmapKey, setHeatmapKey] = useState(0);
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const [onboardingName, setOnboardingName] = useState('');
+  const [onboardingParent, setOnboardingParent] = useState('');
   const [focusMode, setFocusMode] = useState(false);
   const autoOpenedRef = useRef(false);
 
@@ -129,15 +131,6 @@ const App: React.FC = () => {
       .catch((error) => console.error('Failed to open vault:', error));
   };
 
-  const handleOpenDefaultVault = () => {
-    VaultService.openOrCreateDefaultVault()
-      .then(({ metadata, handle }) => handleVaultSelected(metadata, handle))
-      .catch((error) => {
-        console.error('Failed to open default vault:', error);
-        setOnboardingError(error instanceof Error ? error.message : 'Failed to create default vault.');
-      });
-  };
-
   const handleUpdateVaultMetadata = (updatedMetadata: VaultMetadata) => {
     setVaultMetadata(updatedMetadata);
   };
@@ -152,17 +145,45 @@ const App: React.FC = () => {
     setHeatmapKey(prev => prev + 1);
   };
 
-  const handleCreateDefaultVault = async () => {
+  const handleChooseParentFolder = async () => {
+    try {
+      const folder = await VaultService.pickParentFolder();
+      if (folder) setOnboardingParent(folder);
+    } catch (error) {
+      console.error('Failed to pick parent folder:', error);
+      setOnboardingError(error instanceof Error ? error.message : 'Failed to select parent folder.');
+    }
+  };
+
+  const handleCreateFirstVault = async () => {
+    const name = onboardingName.trim();
+    if (!name || !onboardingParent) return;
     setOnboardingBusy(true);
     setOnboardingError(null);
     try {
-      const { metadata, handle } = await VaultService.openOrCreateDefaultVault();
+      const { metadata, handle } = await VaultService.createEmptyVault(onboardingParent, name);
+      setOnboardingName('');
+      setOnboardingParent('');
       handleVaultSelected(metadata, handle);
     } catch (error) {
-      setOnboardingError(error instanceof Error ? error.message : 'Failed to create default vault.');
+      setOnboardingError(error instanceof Error ? error.message : 'Failed to create vault.');
     } finally {
       setOnboardingBusy(false);
     }
+  };
+
+  const handleDeleteVault = (folderPath: string) => {
+    const updatedVaults = VaultService.removeRecentVault(folderPath);
+    if (vaultMetadata?.folder_path === folderPath) {
+      revokeMediaUrl();
+      setVaultMetadata(null);
+      setVaultHandle(null);
+      setPracticeSet(null);
+      setMediaUrl(null);
+      setVaultItem(null);
+    }
+    setView(updatedVaults.length === 0 ? 'onboarding' : 'vault_library');
+    setHeatmapKey(prev => prev + 1);
   };
 
   const handleSignOut = useCallback(async () => {
@@ -195,10 +216,6 @@ const App: React.FC = () => {
 
   const recentVaults = VaultService.getRecentVaults();
   const hasRecentVaults = recentVaults.length > 0;
-  const canOpenDefaultVault = isTauri() && !recentVaults.some((vault) => {
-    const base = vault.folderPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
-    return base === 'default_vault' || vault.displayName === 'Default Vault';
-  });
 
   return (
     <AppShell
@@ -214,53 +231,94 @@ const App: React.FC = () => {
         setView('vault_selector');
         setHeatmapKey(prev => prev + 1);
       }}
-      onOpenDefaultVault={handleOpenDefaultVault}
-      canOpenDefaultVault={canOpenDefaultVault}
+      activeView={view}
+      onManageVaults={() => {
+        setView(hasRecentVaults ? 'vault_library' : 'onboarding');
+        setHeatmapKey(prev => prev + 1);
+      }}
       focusMode={focusMode}
       onToggleFocusMode={() => setFocusMode(prev => !prev)}
     >
       {view === 'onboarding' && (
         <div className="min-h-full flex items-center justify-center py-8">
-          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-brand-secondary/70 p-8 text-center space-y-6 shadow-2xl">
-            <div className="mx-auto w-12 h-12 rounded-xl bg-brand-accent/15 border border-brand-accent/30 flex items-center justify-center text-brand-accent font-black text-xl">
-              H
-            </div>
-            <div className="space-y-2">
-              <h1 className="text-2xl font-bold text-white tracking-tight">Start with a Vault</h1>
+          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-brand-secondary/70 p-8 space-y-6 shadow-2xl">
+            <div className="text-center space-y-3">
+              <div className="mx-auto w-12 h-12 rounded-xl bg-brand-accent/15 border border-brand-accent/30 flex items-center justify-center text-brand-accent font-black text-xl">
+                H
+              </div>
+              <h1 className="text-2xl font-bold text-white tracking-tight">Create Your First Vault</h1>
               <p className="text-brand-text-dim text-sm">
-                Vaults are local folders that hold your audio/subtitle pairs and progress. Create the default vault, or open any existing folder.
+                Vaults are local folders that hold your audio/subtitle pairs and progress.
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              {isTauri() && (
+
+            {isTauri() ? (
+              <>
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label htmlFor="onboarding-vault-name" className="block text-sm font-medium text-brand-text">
+                      Vault Name
+                    </label>
+                    <input
+                      id="onboarding-vault-name"
+                      type="text"
+                      value={onboardingName}
+                      onChange={(e) => setOnboardingName(e.target.value)}
+                      placeholder="e.g. English Listening, BBC 6 Minute..."
+                      className="w-full px-3 py-2 rounded-lg bg-brand-primary border border-white/10 text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="block text-sm font-medium text-brand-text">Parent Folder</span>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-brand-primary border border-white/10 text-sm text-brand-text-dim font-mono truncate">
+                        {onboardingParent || 'No folder selected'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleChooseParentFolder}
+                        className="px-4 py-2 rounded-lg bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-sm font-semibold text-white transition-colors shrink-0"
+                      >
+                        Choose Folder
+                      </button>
+                    </div>
+                  </div>
+                </div>
                 <button
-                  onClick={handleCreateDefaultVault}
-                  disabled={onboardingBusy}
-                  className="px-6 py-3 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 disabled:opacity-60 transition-colors"
+                  type="button"
+                  onClick={handleCreateFirstVault}
+                  disabled={onboardingBusy || !onboardingName.trim() || !onboardingParent}
+                  className="w-full px-6 py-3 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 disabled:opacity-50 transition-colors"
                 >
-                  {onboardingBusy ? 'Creating...' : 'Create Default Vault (default_vault)'}
+                  {onboardingBusy ? 'Creating...' : 'Create Empty Vault'}
                 </button>
-              )}
-              <button
-                onClick={() => setView('vault_selector')}
-                className="px-6 py-3 bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-white font-bold rounded-lg transition-colors"
-              >
-                Open Existing Folder
-              </button>
-            </div>
-            {onboardingError && (
-              <p className="text-sm text-brand-error">{onboardingError}</p>
-            )}
-            <div className="flex flex-wrap justify-center gap-2 pt-2">
-              {['Local Vaults', 'YouTube Import', 'Synced Video'].map((feature) => (
-                <span
-                  key={feature}
-                  className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs text-brand-text-dim"
+                {onboardingError && (
+                  <p className="text-sm text-brand-error">{onboardingError}</p>
+                )}
+                <div className="border-t border-white/10 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setView('vault_selector')}
+                    className="w-full px-6 py-3 bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-white font-bold rounded-lg transition-colors"
+                  >
+                    Open Existing Folder Instead
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setView('vault_selector')}
+                  className="w-full px-6 py-3 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 transition-colors"
                 >
-                  {feature}
-                </span>
-              ))}
-            </div>
+                  Open / Create Folder as Vault
+                </button>
+                {onboardingError && (
+                  <p className="text-sm text-brand-error">{onboardingError}</p>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
@@ -268,13 +326,15 @@ const App: React.FC = () => {
       {view === 'vault_library' && (
         <div className="space-y-6">
           <header>
-            <h1 className="text-2xl font-bold text-white tracking-tight">Your Practice Vaults</h1>
-            <p className="mt-1 text-sm text-brand-text-dim">Select a vault to continue practicing, or create a new one.</p>
+            <h1 className="text-2xl font-bold text-white tracking-tight">Manage Vaults</h1>
+            <p className="mt-1 text-sm text-brand-text-dim">Open, create, or remove vaults on your computer.</p>
           </header>
           <CatHeatmap key={heatmapKey} />
           <VaultLibrary
+            activeVaultPath={vaultMetadata?.folder_path ?? null}
             onVaultSelected={handleVaultSelected}
             onCreateNewVault={() => setView('vault_selector')}
+            onDeleteVault={handleDeleteVault}
           />
         </div>
       )}

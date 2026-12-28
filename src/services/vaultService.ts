@@ -102,20 +102,31 @@ export class VaultService {
   }
 
   /**
-   * Create or reopen the managed default vault (Tauri desktop only)
+   * Pick a parent folder for a new vault (Tauri desktop only)
    */
-  static async openOrCreateDefaultVault(): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
+  static async pickParentFolder(): Promise<string | null> {
+    if (!isTauri()) return null;
+    const selected = await open({ directory: true, multiple: false });
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    return path || null;
+  }
+
+  /**
+   * Create an empty vault folder and register it (Tauri desktop only)
+   */
+  static async createEmptyVault(
+    parentDir: string,
+    vaultName: string
+  ): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
     if (!isTauri()) {
-      throw new Error('The default vault is only available in the desktop app.');
+      throw new Error('Creating an empty vault is only available in the desktop app.');
     }
 
-    const path = await invoke<string>('ensure_default_vault');
+    const path = await invoke<string>('create_empty_vault', { parentDir, vaultName });
     const handle = this.openFolderByPath(path);
     const scanResult = await this.scanFolder(handle);
     const metadata = await this.loadOrCreateVaultMetadata(handle, scanResult);
-    if (!scanResult.hasExistingVault) {
-      metadata.folder_display_name = 'Default Vault';
-    }
+    metadata.folder_display_name = vaultName.trim();
     await this.saveVaultMetadata(handle, metadata);
     this.addToRecentVaults(metadata);
     return { metadata, handle };
@@ -514,6 +525,34 @@ export class VaultService {
       localStorage.setItem('recent_vaults', JSON.stringify(updatedVaults));
     } catch (error) {
       console.error('Error saving to recent vaults:', error);
+    }
+  }
+
+  /**
+   * Remove a vault from recent vaults and drop its cached metadata
+   */
+  static removeRecentVault(folderPath: string): Array<{ folderPath: string; displayName: string; lastUsed: string }> {
+    const updated = this.getRecentVaults().filter((vault) => vault.folderPath !== folderPath);
+    try {
+      localStorage.setItem('recent_vaults', JSON.stringify(updated));
+      localStorage.removeItem(`vault_metadata_${folderPath}`);
+    } catch (error) {
+      console.error('Error removing recent vault:', error);
+    }
+    return updated;
+  }
+
+  /**
+   * Update the display name of a vault in recent vaults
+   */
+  static renameRecentVault(folderPath: string, displayName: string): void {
+    try {
+      const updated = this.getRecentVaults().map((vault) =>
+        vault.folderPath === folderPath ? { ...vault, displayName } : vault
+      );
+      localStorage.setItem('recent_vaults', JSON.stringify(updated));
+    } catch (error) {
+      console.error('Error renaming recent vault:', error);
     }
   }
 

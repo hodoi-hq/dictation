@@ -327,6 +327,35 @@ test('VaultService.upsertYoutubeItem creates subtitle-only items and updates the
   assert.deepEqual(updated.items[0].progress, progress);
 });
 
+test('VaultService.renameRecentVault and removeRecentVault update recent vaults and cached metadata', () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+    removeItem: (key) => { store.delete(key); },
+  };
+  try {
+    store.set('recent_vaults', JSON.stringify([
+      { folderPath: '/vaults/a', displayName: 'A', lastUsed: '2026-01-01T00:00:00.000Z' },
+      { folderPath: '/vaults/b', displayName: 'B', lastUsed: '2026-01-02T00:00:00.000Z' },
+    ]));
+    store.set('vault_metadata_/vaults/a', '{"folder_path":"/vaults/a"}');
+
+    VaultService.renameRecentVault('/vaults/a', 'Renamed A');
+    assert.deepEqual(VaultService.getRecentVaults().map((vault) => vault.displayName), ['Renamed A', 'B']);
+    assert.equal(VaultService.loadVaultMetadataFromStorage('/vaults/a').folder_path, '/vaults/a');
+
+    const updated = VaultService.removeRecentVault('/vaults/a');
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].folderPath, '/vaults/b');
+    assert.deepEqual(VaultService.getRecentVaults().map((vault) => vault.folderPath), ['/vaults/b']);
+    assert.equal(store.has('vault_metadata_/vaults/a'), false);
+    assert.equal(VaultService.loadVaultMetadataFromStorage('/vaults/a'), null);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
 test('hashActivityId returns a SHA-256 hex prefix and never the raw path', async () => {
   const raw = 'C:\\Users\\alice\\Vaults\\secret-lesson-42.mp3';
   const hashed = await hashActivityId(raw);

@@ -52,7 +52,7 @@ pub fn run() {
         .plugin(tauri_plugin_oauth::init())
         .invoke_handler(tauri::generate_handler![
             start_oauth_loopback,
-            youtube::ensure_default_vault,
+            youtube::create_empty_vault,
             youtube::import_youtube_to_vault,
         ])
         .run(tauri::generate_context!())

@@ -4,6 +4,7 @@ import { VaultService, type VaultHandle } from '../services/vaultService';
 import { validateYouTubeUrl } from '../services/youtubeService';
 import { isTauri } from '../services/runtime';
 import YoutubeImportModal from './YoutubeImportModal';
+import CatHeatmap from './CatHeatmap';
 import type { YoutubeImportResult } from '../services/youtubeImportService';
 import {
   CheckCircleIcon,
@@ -14,19 +15,19 @@ import {
   TrendingUpIcon,
   TrendingDownIcon,
   MinusIcon,
-  ExclamationTriangleIcon,
   SpinnerIcon,
   LinkIcon,
-  XMarkIcon,
   PlusIcon,
-  FolderOpenIcon
+  FolderOpenIcon,
+  VideoCameraIcon,
+  MusicalNoteIcon
 } from './icons';
 
 interface VaultPanelProps {
   metadata: VaultMetadata;
   vaultHandle: VaultHandle;
-  onStartPractice: (practiceSet: PracticeSet, mediaUrl: string, item: VaultItem) => void;
-  onBackToVaultSelector: () => void; // Will go back to vault library now
+  onStartPractice: (practiceSet: PracticeSet, mediaUrl: string | null, item: VaultItem) => void;
+  onBackToVaultSelector: () => void;
   onUpdateMetadata: (updatedMetadata: VaultMetadata) => void;
 }
 
@@ -39,24 +40,24 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 }) => {
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [displayName, setDisplayName] = useState(metadata.folder_display_name);
-
-  useEffect(() => {
-    setDisplayName(metadata.folder_display_name);
-    setEditingDisplayName(false);
-  }, [metadata.folder_path, metadata.folder_display_name]);
   const [loadingItem, setLoadingItem] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const [rescanLoading, setRescanLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // YouTube URL management state
-  const [editingYouTube, setEditingYouTube] = useState<{type: 'default' | 'item', itemId?: string} | null>(null);
+  const [editingYouTube, setEditingYouTube] = useState<{ type: 'default' | 'item'; itemId?: string } | null>(null);
   const [tempYouTubeUrl, setTempYouTubeUrl] = useState('');
-  const [youTubeValidation, setYouTubeValidation] = useState<{isValid: boolean, error?: string} | null>(null);
+  const [youTubeValidation, setYouTubeValidation] = useState<{ isValid: boolean; error?: string } | null>(null);
 
   const canImportFromYouTube = isTauri() && vaultHandle.kind === 'tauri';
+
+  useEffect(() => {
+    setDisplayName(metadata.folder_display_name);
+    setEditingDisplayName(false);
+  }, [metadata.folder_path, metadata.folder_display_name]);
 
   const handleRescan = useCallback(async () => {
     setRescanLoading(true);
@@ -73,7 +74,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   }, [vaultHandle, metadata, onUpdateMetadata]);
 
   const handleYoutubeImported = useCallback(async (result: YoutubeImportResult) => {
-    const updatedMetadata = await VaultService.rescanVault(vaultHandle, metadata);
+    const rescanned = await VaultService.rescanVault(vaultHandle, metadata);
+    const updatedMetadata = VaultService.upsertYoutubeItem(rescanned, {
+      id: result.id,
+      title: result.title,
+      subtitle_file: result.subtitle_file,
+      youtube_video_id: result.video_id
+    });
+    await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
     onUpdateMetadata(updatedMetadata);
     setHighlightedItemId(result.id);
   }, [vaultHandle, metadata, onUpdateMetadata]);
@@ -97,20 +105,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   const handleStartPracticeItem = useCallback(async (item: VaultItem) => {
     try {
       setLoadingItem(item.id);
-
-      // Get audio file URL
-      const audioUrl = await VaultService.getFileUrl(vaultHandle, item.audio_file);
-
-      // Parse SRT file to get practice items and detect language
+      const audioUrl = item.audio_file
+        ? await VaultService.getFileUrl(vaultHandle, item.audio_file)
+        : null;
       const { items: srtItems, language } = await VaultService.parseSrtFile(vaultHandle, item.subtitle_file);
-
-      // Convert to PracticeSet format
       const practiceSet: PracticeSet = {
         name: `${metadata.folder_display_name} - ${item.id}`,
         items: srtItems,
-        language: language
+        language
       };
-
       onStartPractice(practiceSet, audioUrl, item);
     } catch (error) {
       console.error('Error starting practice:', error);
@@ -120,79 +123,102 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     }
   }, [vaultHandle, metadata.folder_display_name, onStartPractice]);
 
-  // YouTube URL management functions
-  const handleStartEditYouTube = useCallback(() => {
-    const currentUrl = metadata.motivational_youtube_url || '';
-    
-    setTempYouTubeUrl(currentUrl);
-    setEditingYouTube({type: 'default'});
+  const handleStartEditYouTube = useCallback((target: { type: 'default' | 'item'; itemId?: string }) => {
+    if (target.type === 'default') {
+      setTempYouTubeUrl(metadata.motivational_youtube_url || '');
+    } else {
+      const item = metadata.items.find(entry => entry.id === target.itemId);
+      const videoId = item?.youtube_video_id;
+      setTempYouTubeUrl(videoId ? `https://www.youtube.com/watch?v=${videoId}` : '');
+    }
+    setEditingYouTube(target);
     setYouTubeValidation(null);
   }, [metadata]);
 
   const handleYouTubeUrlChange = useCallback((url: string) => {
     setTempYouTubeUrl(url);
-    
     if (url.trim()) {
-      const validation = validateYouTubeUrl(url, { allowPlaylists: true });
+      const validation = validateYouTubeUrl(url, {
+        allowPlaylists: editingYouTube?.type === 'default'
+      });
       setYouTubeValidation(validation);
     } else {
       setYouTubeValidation(null);
     }
-  }, []);
+  }, [editingYouTube]);
 
-  const handleSaveYouTubeUrl = useCallback(async () => {
-    if (!editingYouTube) return;
-    
-    const finalUrl = tempYouTubeUrl.trim() || undefined;
-    
-    // Validate if URL is provided
-    if (finalUrl && youTubeValidation && !youTubeValidation.isValid) {
-      return; // Don't save invalid URLs
-    }
-
-    const updatedMetadata: VaultMetadata = {
-      ...metadata,
-      motivational_youtube_url: finalUrl,
-      updated_at: new Date().toISOString()
-    };
-    
-    try {
-      await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
-      onUpdateMetadata(updatedMetadata);
-      setEditingYouTube(null);
-      setTempYouTubeUrl('');
-      setYouTubeValidation(null);
-    } catch (error) {
-      console.error('Error saving YouTube URL:', error);
-      alert('Failed to save YouTube URL');
-    }
-  }, [editingYouTube, tempYouTubeUrl, youTubeValidation, metadata, vaultHandle, onUpdateMetadata]);
-
-  const handleCancelEditYouTube = useCallback(() => {
+  const closeYouTubeEditor = useCallback(() => {
     setEditingYouTube(null);
     setTempYouTubeUrl('');
     setYouTubeValidation(null);
   }, []);
 
+  const handleSaveYouTubeUrl = useCallback(async () => {
+    if (!editingYouTube) return;
+    const finalUrl = tempYouTubeUrl.trim() || undefined;
+
+    if (editingYouTube.type === 'default') {
+      if (finalUrl && youTubeValidation && !youTubeValidation.isValid) return;
+      const updatedMetadata: VaultMetadata = {
+        ...metadata,
+        motivational_youtube_url: finalUrl,
+        updated_at: new Date().toISOString()
+      };
+      try {
+        await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
+        onUpdateMetadata(updatedMetadata);
+        closeYouTubeEditor();
+      } catch (error) {
+        console.error('Error saving YouTube URL:', error);
+        alert('Failed to save YouTube URL');
+      }
+      return;
+    }
+
+    let videoId: string | undefined;
+    if (finalUrl) {
+      const validation = validateYouTubeUrl(finalUrl);
+      if (!validation.isValid || !validation.videoId) {
+        setYouTubeValidation(validation);
+        return;
+      }
+      videoId = validation.videoId;
+    }
+
+    try {
+      const updatedMetadata = VaultService.attachYoutubeVideo(
+        metadata,
+        editingYouTube.itemId!,
+        videoId
+      );
+      await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
+      onUpdateMetadata(updatedMetadata);
+      closeYouTubeEditor();
+    } catch (error) {
+      console.error('Error saving item YouTube URL:', error);
+      alert('Failed to save YouTube URL');
+    }
+  }, [editingYouTube, tempYouTubeUrl, youTubeValidation, metadata, vaultHandle, onUpdateMetadata, closeYouTubeEditor]);
+
   const getStatusIcon = (status: VaultItemStatus) => {
     switch (status) {
       case 'completed':
-        return <CheckCircleIcon className="w-5 h-5 text-green-400" />;
+        return <CheckCircleIcon className="w-4 h-4 text-brand-success shrink-0" />;
       case 'practicing':
-        return <ClockIcon className="w-5 h-5 text-yellow-400" />;
+        return <ClockIcon className="w-4 h-4 text-brand-warning shrink-0" />;
       default:
-        return <ClockIcon className="w-5 h-5 text-gray-400" />;
+        return <ClockIcon className="w-4 h-4 text-brand-text-dim shrink-0" />;
     }
   };
 
   const getTrendIcon = (trend: string) => {
     switch (trend) {
       case 'improving':
-        return <TrendingUpIcon className="w-4 h-4 text-green-400" />;
+        return <TrendingUpIcon className="w-4 h-4 text-brand-success shrink-0" />;
       case 'declining':
-        return <TrendingDownIcon className="w-4 h-4 text-red-400" />;
+        return <TrendingDownIcon className="w-4 h-4 text-brand-error shrink-0" />;
       case 'stable':
-        return <MinusIcon className="w-4 h-4 text-yellow-400" />;
+        return <MinusIcon className="w-4 h-4 text-brand-warning shrink-0" />;
       default:
         return null;
     }
@@ -209,413 +235,463 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
   };
 
+  const query = searchQuery.trim().toLowerCase();
   const filteredItems = metadata.items.filter(item => {
-    if (filter === 'all') return true;
-    return item.status === filter;
+    if (filter !== 'all' && item.status !== filter) return false;
+    if (!query) return true;
+    return [item.title || '', item.id, item.audio_file || '', item.subtitle_file]
+      .some(value => value.toLowerCase().includes(query));
   });
 
   const stats = {
     total: metadata.items.length,
     completed: metadata.items.filter(item => item.status === 'completed').length,
-    pending: metadata.items.filter(item => item.status === 'pending').length,
-    practiced: metadata.items.filter(item => item.last_practiced !== null).length
+    pending: metadata.items.filter(item => item.status === 'pending').length
+  };
+  const completionRate = stats.total > 0 ? (stats.completed / stats.total) * 100 : 0;
+  const isItemEditor = editingYouTube?.type === 'item';
+
+  const renderDeltaChip = (label: string, value: number, suffix: string, goodWhenPositive: boolean) => {
+    const rounded = value.toFixed(1);
+    const isPositiveGood = value > 0 && goodWhenPositive;
+    const isNegativeBad = value < 0 && goodWhenPositive;
+    const isNegativeGood = value < 0 && !goodWhenPositive;
+    const isPositiveBad = value > 0 && !goodWhenPositive;
+    const colorClass = isPositiveGood || isNegativeGood
+      ? 'text-brand-success bg-brand-success/10 border-brand-success/20'
+      : isNegativeBad || isPositiveBad
+      ? 'text-brand-error bg-rose-500/10 border-rose-500/20'
+      : 'text-brand-text-dim bg-white/5 border-white/10';
+    return (
+      <span className={`rounded-full border px-1.5 py-0.5 font-medium tabular-nums ${colorClass}`}>
+        {label} {value > 0 ? '+' : ''}{rounded}{suffix}
+      </span>
+    );
   };
 
-  const completionRate = stats.total > 0 ? (stats.completed / stats.total) * 100 : 0;
-
   return (
-    <div className="max-w-6xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="text-center flex-1">
-          {editingDisplayName ? (
-            <div className="flex items-center justify-center gap-2">
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="text-2xl font-bold text-white bg-brand-primary border border-gray-600 rounded-md px-3 py-1 text-center focus:outline-none focus:ring-2 focus:ring-brand-accent"
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSaveDisplayName();
-                  if (e.key === 'Escape') handleCancelEdit();
-                }}
-              />
-              <button
-                onClick={handleSaveDisplayName}
-                className="px-3 py-1 bg-green-600 hover:bg-green-500 rounded text-white text-sm"
-              >
-                Save
-              </button>
-              <button
-                onClick={handleCancelEdit}
-                className="px-3 py-1 bg-gray-600 hover:bg-gray-500 rounded text-white text-sm"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-center gap-2">
-              <h1 className="text-3xl font-bold text-white">{metadata.folder_display_name}</h1>
-              <button
-                onClick={() => setEditingDisplayName(true)}
-                className="p-1 hover:bg-brand-primary rounded transition-colors"
-                title="Edit vault name"
-              >
-                <PencilIcon className="w-5 h-5 text-brand-text-dim hover:text-white" />
-              </button>
-            </div>
-          )}
-          <p className="text-brand-text-dim mt-1">
-            {metadata.folder_path} • Created {formatDate(metadata.created_at)}
-          </p>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <div className="sticky top-0 z-20 -mt-5 -mx-4 sm:-mx-6 lg:-mx-8 mb-5 border-b border-white/10 bg-brand-primary/95 backdrop-blur px-4 sm:px-6 lg:px-8 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {editingDisplayName ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="text-base font-semibold text-white bg-brand-secondary border border-white/15 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-accent"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveDisplayName();
+                    if (e.key === 'Escape') handleCancelEdit();
+                  }}
+                />
+                <button
+                  onClick={handleSaveDisplayName}
+                  className="px-3 py-1.5 bg-brand-accent text-brand-primary font-semibold rounded-lg text-xs"
+                >
+                  Save
+                </button>
+                <button
+                  onClick={handleCancelEdit}
+                  className="px-3 py-1.5 bg-brand-elevated border border-white/10 rounded-lg text-xs text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <>
+                <h1 className="text-base sm:text-lg font-semibold text-white truncate">{metadata.folder_display_name}</h1>
+                <button
+                  onClick={() => setEditingDisplayName(true)}
+                  className="p-1 hover:bg-white/5 rounded-md transition-colors shrink-0"
+                  title="Edit vault name"
+                >
+                  <PencilIcon className="w-4 h-4 text-brand-text-dim hover:text-white" />
+                </button>
+                <span
+                  className="hidden md:inline-flex max-w-[320px] truncate rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[11px] text-brand-text-dim font-mono"
+                  title={metadata.folder_path}
+                >
+                  {metadata.folder_path}
+                </span>
+              </>
+            )}
+          </div>
 
-      {/* Action Bar */}
-      <div className="flex flex-wrap items-center justify-center gap-3 mb-4">
-        <button
-          onClick={() => setShowImportModal(true)}
-          disabled={!canImportFromYouTube}
-          title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
-          className="flex items-center gap-2 px-5 py-2.5 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent disabled:from-gray-600 disabled:to-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed transition-all"
-        >
-          <PlusIcon className="w-4 h-4" />
-          Import YouTube
-        </button>
-        <button
-          onClick={handleRescan}
-          disabled={rescanLoading}
-          className="flex items-center gap-2 px-4 py-2.5 bg-brand-secondary border border-gray-600 hover:border-brand-accent rounded-md font-semibold text-sm text-white disabled:opacity-60 transition-colors"
-        >
-          {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
-          {rescanLoading ? 'Rescanning...' : 'Rescan Folder'}
-        </button>
-        <button
-          onClick={onBackToVaultSelector}
-          className="px-4 py-2.5 bg-gray-600 hover:bg-gray-500 rounded-md font-semibold transition-colors text-sm text-white"
-        >
-          Switch Vault
-        </button>
-      </div>
-      {actionError && (
-        <div className="mb-4 p-3 bg-red-900/50 border border-red-500 rounded-md text-sm text-red-200">
-          {actionError}
-        </div>
-      )}
-
-      {/* Statistics */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-brand-secondary p-4 rounded-lg text-center">
-          <div className="text-3xl font-bold text-brand-accent">{stats.total}</div>
-          <div className="text-sm text-brand-text-dim">Total Items</div>
-        </div>
-        <div className="bg-brand-secondary p-4 rounded-lg text-center">
-          <div className="text-3xl font-bold text-green-400">{stats.completed}</div>
-          <div className="text-sm text-brand-text-dim">Completed</div>
-        </div>
-        <div className="bg-brand-secondary p-4 rounded-lg text-center">
-          <div className="text-3xl font-bold text-yellow-400">{stats.pending}</div>
-          <div className="text-sm text-brand-text-dim">Pending</div>
-        </div>
-        <div className="bg-brand-secondary p-4 rounded-lg text-center">
-          <div className="text-3xl font-bold text-brand-accent">{completionRate.toFixed(1)}%</div>
-          <div className="text-sm text-brand-text-dim">Progress</div>
-        </div>
-      </div>
-
-      {/* Progress Bar */}
-      <div className="mb-6">
-        <div className="w-full bg-brand-primary rounded-full h-3">
-          <div 
-            className="bg-linear-to-r from-green-500 to-green-400 h-3 rounded-full transition-all duration-500 ease-out" 
-            style={{width: `${completionRate}%`}}
-          />
-        </div>
-        <div className="flex justify-between text-xs text-brand-text-dim mt-1">
-          <span>0%</span>
-          <span>{completionRate.toFixed(1)}% Complete</span>
-          <span>100%</span>
-        </div>
-      </div>
-
-      {/* YouTube Configuration Section */}
-      <div className="mb-6 bg-brand-secondary p-4 rounded-lg">
-        <h3 className="text-lg font-semibold text-white mb-3 flex items-center gap-2">
-          <LinkIcon className="w-5 h-5" />
-          Motivational YouTube Video/Playlist
-        </h3>
-        
-        {/* YouTube URL */}
-        <div className="mb-4">
-          <div className="flex items-center justify-between mb-2">
-            <label className="text-sm font-medium text-brand-text-dim">
-              YouTube video or playlist for motivation during practice:
-            </label>
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={handleStartEditYouTube}
-              className="flex items-center gap-1 px-2 py-1 text-xs bg-brand-primary hover:bg-brand-accent hover:text-brand-primary rounded transition-colors"
+              onClick={() => setShowImportModal(true)}
+              disabled={!canImportFromYouTube}
+              title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-accent text-brand-primary text-sm font-semibold rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
             >
-              <PencilIcon className="w-3 h-3" />
-              {metadata.motivational_youtube_url ? 'Edit' : 'Add'}
+              <PlusIcon className="w-4 h-4" />
+              Import YouTube
+            </button>
+            <button
+              onClick={handleRescan}
+              disabled={rescanLoading}
+              className="flex items-center gap-1.5 px-3 py-2 bg-brand-secondary border border-white/10 hover:border-brand-accent/40 rounded-lg font-medium text-sm text-white disabled:opacity-60 transition-colors"
+            >
+              {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
+              {rescanLoading ? 'Rescanning...' : 'Rescan'}
+            </button>
+            <button
+              onClick={() => handleStartEditYouTube({ type: 'default' })}
+              className="relative flex items-center gap-1.5 px-3 py-2 bg-brand-secondary border border-white/10 hover:border-brand-accent/40 rounded-lg text-sm text-brand-text-dim hover:text-white transition-colors"
+              title={metadata.motivational_youtube_url ? metadata.motivational_youtube_url : 'Set motivational video'}
+            >
+              <VideoCameraIcon className="w-4 h-4" />
+              Motivational Video
+              {metadata.motivational_youtube_url && (
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-success" />
+              )}
+            </button>
+            <button
+              onClick={onBackToVaultSelector}
+              className="lg:hidden px-3 py-2 bg-brand-secondary border border-white/10 hover:border-white/20 rounded-lg text-sm text-brand-text-dim hover:text-white transition-colors"
+            >
+              All Vaults
             </button>
           </div>
-          
-          {metadata.motivational_youtube_url ? (
-            <div className="flex items-center gap-2 p-2 bg-brand-primary rounded border">
-              <LinkIcon className="w-4 h-4 text-green-400 shrink-0" />
-              <span className="text-sm text-brand-text truncate flex-1" title={metadata.motivational_youtube_url}>
-                {metadata.motivational_youtube_url}
-              </span>
-            </div>
-          ) : (
-            <div className="p-2 bg-brand-primary rounded border border-dashed border-gray-600 text-center">
-              <span className="text-sm text-brand-text-dim">No motivational YouTube URL set</span>
-            </div>
-          )}
         </div>
-
-        {/* YouTube URL Editor Modal */}
-        {editingYouTube && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-brand-secondary p-6 rounded-lg shadow-xl max-w-md w-full mx-4">
-              <h4 className="text-lg font-semibold text-white mb-4">
-                Set Motivational YouTube URL
-              </h4>
-              
-              <div className="space-y-3">
-                <input
-                  type="url"
-                  value={tempYouTubeUrl}
-                  onChange={(e) => handleYouTubeUrlChange(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=... or playlist URL"
-                  className="w-full px-3 py-2 bg-brand-primary border border-gray-600 rounded-md text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent"
-                />
-                
-                {youTubeValidation && !youTubeValidation.isValid && (
-                  <p className="text-red-400 text-sm">{youTubeValidation.error}</p>
-                )}
-                
-                {youTubeValidation && youTubeValidation.isValid && (
-                  <p className="text-green-400 text-sm">✓ Valid YouTube video/playlist URL</p>
-                )}
-                
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    onClick={handleCancelEditYouTube}
-                    className="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded-md text-sm transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSaveYouTubeUrl}
-                    disabled={tempYouTubeUrl.trim() && youTubeValidation && !youTubeValidation.isValid}
-                    className="px-4 py-2 bg-brand-accent hover:bg-sky-400 text-brand-primary font-semibold rounded-md text-sm transition-colors disabled:bg-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed"
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-            </div>
+        {actionError && (
+          <div className="mt-3 p-2.5 bg-rose-950/40 border border-rose-500/40 rounded-lg text-xs text-rose-200">
+            {actionError}
           </div>
         )}
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex gap-1 mb-6 bg-brand-primary p-1 rounded-lg w-fit">
-        {[
-          { key: 'all', label: 'All', count: stats.total },
-          { key: 'pending', label: 'Pending', count: stats.pending },
-          { key: 'completed', label: 'Completed', count: stats.completed }
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setFilter(tab.key as any)}
-            className={`px-4 py-2 rounded-md font-semibold text-sm transition-colors ${
-              filter === tab.key
-                ? 'bg-brand-accent text-brand-primary'
-                : 'text-brand-text-dim hover:text-white hover:bg-brand-secondary'
-            }`}
-          >
-            {tab.label} ({tab.count})
-          </button>
-        ))}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-5">
+        <section className="xl:col-span-5 rounded-xl border border-white/10 bg-brand-secondary p-4 space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-3">
+            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
+              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Total</div>
+              <div className="text-2xl font-bold text-white tabular-nums">{stats.total}</div>
+            </div>
+            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
+              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Completed</div>
+              <div className="text-2xl font-bold text-brand-success tabular-nums">{stats.completed}</div>
+            </div>
+            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
+              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Pending</div>
+              <div className="text-2xl font-bold text-brand-warning tabular-nums">{stats.pending}</div>
+            </div>
+            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
+              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Progress</div>
+              <div className="text-2xl font-bold text-brand-accent tabular-nums">{completionRate.toFixed(1)}%</div>
+            </div>
+          </div>
+          <div>
+            <div className="w-full bg-brand-primary rounded-full h-2 overflow-hidden">
+              <div
+                className="bg-brand-success h-full rounded-full transition-all duration-500 ease-out"
+                style={{ width: `${completionRate}%` }}
+              />
+            </div>
+            <div className="flex justify-between text-[11px] text-brand-text-dim mt-1.5">
+              <span>0%</span>
+              <span>{completionRate.toFixed(1)}% Complete</span>
+              <span>100%</span>
+            </div>
+          </div>
+          <p className="text-xs text-brand-text-dim">
+            Completion rule: at least{' '}
+            <span className="text-brand-text font-semibold">{metadata.completion_rules.accuracy_pct_threshold}% accuracy</span>{' '}
+            on the latest attempt marks an item completed.
+          </p>
+        </section>
+
+        <section className="xl:col-span-7 min-w-0">
+          <CatHeatmap />
+        </section>
       </div>
 
-      {/* Practice Items */}
-      <div className="space-y-3">
-        {metadata.items.length === 0 ? (
-          <div className="text-center py-12 px-6 text-brand-text-dim bg-brand-secondary rounded-lg space-y-4">
-            <FolderOpenIcon className="w-12 h-12 mx-auto opacity-50" />
-            <div>
-              <p className="text-lg font-semibold text-white">This vault is empty</p>
-              <p className="text-sm mt-1">
-                Import a video from YouTube, or drop .mp3/.m4a audio files and matching .srt subtitles into the vault folder, then click Rescan Folder.
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-3">
-              <button
-                onClick={() => setShowImportModal(true)}
-                disabled={!canImportFromYouTube}
-                title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
-                className="flex items-center gap-2 px-4 py-2 bg-brand-accent text-brand-primary font-bold rounded-md hover:bg-sky-400 disabled:bg-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors"
-              >
-                <PlusIcon className="w-4 h-4" />
-                + Import YouTube
-              </button>
-              <button
-                onClick={handleRescan}
-                disabled={rescanLoading}
-                className="px-4 py-2 bg-brand-primary border border-gray-600 hover:border-brand-accent rounded-md font-semibold text-sm text-white disabled:opacity-60"
-              >
-                {rescanLoading ? 'Rescanning...' : 'Rescan Folder'}
-              </button>
-            </div>
-          </div>
-        ) : filteredItems.length === 0 ? (
-          <div className="text-center py-12 text-brand-text-dim">
-            <ChartBarIcon className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p>No items match the selected filter.</p>
-          </div>
-        ) : (
-          filteredItems.map((item) => (
-            <div
-              key={item.id}
-              className={`bg-brand-secondary rounded-lg p-4 transition-colors ${
-                highlightedItemId === item.id ? 'ring-2 ring-brand-accent shadow-lg' : 'hover:bg-brand-secondary/80'
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="flex gap-1 bg-brand-secondary border border-white/10 p-1 rounded-lg w-fit">
+          {[
+            { key: 'all', label: 'All', count: stats.total },
+            { key: 'pending', label: 'Pending', count: stats.pending },
+            { key: 'completed', label: 'Completed', count: stats.completed }
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setFilter(tab.key as any)}
+              className={`px-3 py-1.5 rounded-md font-semibold text-xs transition-colors ${
+                filter === tab.key
+                  ? 'bg-brand-accent text-brand-primary'
+                  : 'text-brand-text-dim hover:text-white hover:bg-white/5'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4 flex-1">
-                  {/* Status Icon */}
-                  {getStatusIcon(item.status)}
-                  
-                  {/* Item Info */}
-                  <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-1">
-                      <h3 className="text-lg font-semibold text-white">{item.id}</h3>
-                      {getTrendIcon(item.progress.trend)}
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search items..."
+          aria-label="Search items"
+          className="w-full sm:w-64 px-3 py-2 bg-brand-secondary border border-white/10 rounded-lg text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/50"
+        />
+      </div>
+
+      {metadata.items.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-white/15 bg-brand-secondary/50 p-10 text-center space-y-4">
+          <FolderOpenIcon className="w-12 h-12 mx-auto text-brand-text-dim/60" />
+          <div>
+            <p className="text-lg font-semibold text-white">This vault is empty</p>
+            <p className="text-sm text-brand-text-dim mt-1 max-w-xl mx-auto">
+              Import a video from YouTube, or drop .mp3/.m4a audio files and matching .srt subtitles into the vault folder, then click Rescan.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              onClick={() => setShowImportModal(true)}
+              disabled={!canImportFromYouTube}
+              title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
+              className="flex items-center gap-2 px-4 py-2 bg-brand-accent text-brand-primary font-semibold text-sm rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+            >
+              <PlusIcon className="w-4 h-4" />
+              Import YouTube
+            </button>
+            <button
+              onClick={handleRescan}
+              disabled={rescanLoading}
+              className="px-4 py-2 bg-brand-secondary border border-white/10 hover:border-brand-accent/40 rounded-lg font-medium text-sm text-white disabled:opacity-60"
+            >
+              {rescanLoading ? 'Rescanning...' : 'Rescan'}
+            </button>
+          </div>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="rounded-xl border border-white/10 bg-brand-secondary/50 p-10 text-center text-brand-text-dim">
+          <ChartBarIcon className="w-10 h-10 mx-auto mb-3 opacity-40" />
+          <p className="text-sm">No items match your filter or search.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+          {filteredItems.map((item) => {
+            const latest = item.progress.latest;
+            const delta = item.progress.delta_vs_previous;
+            const title = item.title || item.id;
+            const statusLabel = item.status === 'completed' ? 'Completed' : 'Pending';
+            const statusBadgeClass = item.status === 'completed'
+              ? 'bg-brand-success/15 text-brand-success border-brand-success/30'
+              : 'bg-slate-900/70 text-brand-text-dim border-white/10';
+            return (
+              <div
+                key={item.id}
+                className={`rounded-xl border overflow-hidden flex flex-col transition-colors ${
+                  highlightedItemId === item.id
+                    ? 'border-brand-accent ring-2 ring-brand-accent/30 bg-brand-secondary'
+                    : 'border-white/10 bg-brand-secondary hover:border-white/20'
+                }`}
+              >
+                {item.youtube_video_id ? (
+                  <div className="relative aspect-video bg-black group">
+                    <img
+                      src={`https://i.ytimg.com/vi/${item.youtube_video_id}/hqdefault.jpg`}
+                      alt=""
+                      className="absolute inset-0 h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                    <button
+                      onClick={() => handleStartPracticeItem(item)}
+                      disabled={loadingItem === item.id}
+                      className="group absolute inset-0 flex items-center justify-center bg-linear-to-t from-black/80 via-black/20 to-black/50 disabled:cursor-wait"
+                      aria-label={`Start practice: ${title}`}
+                    >
+                      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-brand-primary shadow-lg transition-transform group-hover:scale-110">
+                        {loadingItem === item.id ? (
+                          <SpinnerIcon className="w-5 h-5" />
+                        ) : (
+                          <PlayIcon className="w-5 h-5 ml-0.5" />
+                        )}
+                      </span>
+                    </button>
+                    <span className={`pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}>
+                      {statusLabel}
+                    </span>
+                    <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-rose-400/30 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-100 backdrop-blur-sm">
+                      YouTube
+                    </span>
+                  </div>
+                ) : (
+                  <div className="relative h-28 overflow-hidden bg-linear-to-br from-slate-800 via-slate-900 to-black">
+                    <div className="absolute inset-0 flex items-center justify-center opacity-15">
+                      <MusicalNoteIcon className="w-16 h-16 text-brand-accent" />
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-brand-text-dim">
-                      <span>Audio: {item.audio_file}</span>
-                      <span>•</span>
-                      <span>Subtitle: {item.subtitle_file}</span>
+                    <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-black/30" />
+                    <span className={`pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}>
+                      {statusLabel}
+                    </span>
+                    <span className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center rounded-full border border-brand-accent/30 bg-brand-accent/10 px-2 py-0.5 text-[10px] font-semibold text-brand-accent backdrop-blur-sm">
+                      Offline Audio
+                    </span>
+                    <button
+                      onClick={() => handleStartEditYouTube({ type: 'item', itemId: item.id })}
+                      className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/50 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-sm hover:border-brand-accent/50 hover:text-brand-accent transition-colors"
+                      title="Attach YouTube video link"
+                    >
+                      <LinkIcon className="w-3 h-3" />
+                      Attach video
+                    </button>
+                  </div>
+                )}
+
+                <div className="p-4 flex flex-col gap-3 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      {getStatusIcon(item.status)}
+                      <h3 className="text-sm font-semibold text-white line-clamp-2" title={title}>{title}</h3>
                     </div>
+                    {getTrendIcon(item.progress.trend)}
                   </div>
 
-                  {/* Progress Info */}
-                  {item.progress.latest && (
-                    <div className="text-right text-sm">
-                      <div className="text-white font-semibold">
-                        {item.progress.latest.accuracy_pct.toFixed(1)}% accuracy
-                      </div>
-                      <div className="text-brand-text-dim">
-                        {formatTime(item.progress.latest.time_sec)} • {item.progress.latest.wpm.toFixed(0)} WPM
-                      </div>
-                      <div className="text-brand-text-dim">
-                        Last: {formatDate(item.last_practiced)}
-                      </div>
-                    </div>
-                  )}
-
-                  {!item.progress.latest && (
-                    <div className="text-right text-sm text-brand-text-dim">
-                      <div>Never practiced</div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Action Button */}
-                <div className="ml-4">
-                  <button
-                    onClick={() => handleStartPracticeItem(item)}
-                    disabled={loadingItem === item.id}
-                    className="flex items-center gap-2 px-4 py-2 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed transition-all transform hover:scale-105 disabled:hover:scale-100"
-                  >
-                    {loadingItem === item.id ? (
+                  <div className="text-[11px] text-brand-text-dim space-y-0.5">
+                    {item.youtube_video_id ? (
                       <>
-                        <SpinnerIcon className="w-4 h-4" />
-                        Loading...
+                        <div className="truncate" title={item.subtitle_file}>Subtitles: {item.subtitle_file}</div>
+                        {item.audio_file && (
+                          <div className="truncate" title={item.audio_file}>Offline audio available</div>
+                        )}
                       </>
                     ) : (
                       <>
-                        <PlayIcon className="w-4 h-4" />
-                        {item.status === 'completed' ? 'Practice Again' : 'Start Practice'}
+                        <div className="truncate" title={item.audio_file || undefined}>Audio: {item.audio_file || 'None'}</div>
+                        <div className="truncate" title={item.subtitle_file}>Subtitle: {item.subtitle_file}</div>
                       </>
                     )}
-                  </button>
-                </div>
-              </div>
+                  </div>
 
-              {/* Progress Details */}
-              {item.progress.latest && item.progress.previous && item.progress.delta_vs_previous && (
-                <div className="mt-3 pt-3 border-t border-brand-primary/50">
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-xs">
-                    <div className="text-center">
-                      <div className="text-brand-text-dim">Accuracy Δ</div>
-                      <div className={`font-semibold ${
-                        item.progress.delta_vs_previous.accuracy_pct > 0 ? 'text-green-400' : 
-                        item.progress.delta_vs_previous.accuracy_pct < 0 ? 'text-red-400' : 'text-gray-400'
-                      }`}>
-                        {item.progress.delta_vs_previous.accuracy_pct > 0 ? '+' : ''}
-                        {item.progress.delta_vs_previous.accuracy_pct.toFixed(1)}%
+                  {latest ? (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="rounded-lg bg-brand-primary/60 border border-white/5 p-2">
+                          <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Accuracy</div>
+                          <div className="text-sm font-semibold text-white tabular-nums">{latest.accuracy_pct.toFixed(1)}%</div>
+                        </div>
+                        <div className="rounded-lg bg-brand-primary/60 border border-white/5 p-2">
+                          <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">WPM</div>
+                          <div className="text-sm font-semibold text-white tabular-nums">{latest.wpm.toFixed(0)}</div>
+                        </div>
+                        <div className="rounded-lg bg-brand-primary/60 border border-white/5 p-2">
+                          <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Time</div>
+                          <div className="text-sm font-semibold text-white tabular-nums">{formatTime(latest.time_sec)}</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        {delta && (
+                          <>
+                            {renderDeltaChip('Accuracy', delta.accuracy_pct, '%', true)}
+                            {renderDeltaChip('Time', delta.time_sec, 's', false)}
+                            {renderDeltaChip('WPM', delta.wpm, '', true)}
+                          </>
+                        )}
+                        <span className="ml-auto text-brand-text-dim">Last: {formatDate(item.last_practiced)}</span>
                       </div>
                     </div>
-                    <div className="text-center">
-                      <div className="text-brand-text-dim">Time Δ</div>
-                      <div className={`font-semibold ${
-                        item.progress.delta_vs_previous.time_sec < 0 ? 'text-green-400' : 
-                        item.progress.delta_vs_previous.time_sec > 0 ? 'text-red-400' : 'text-gray-400'
-                      }`}>
-                        {item.progress.delta_vs_previous.time_sec > 0 ? '+' : ''}
-                        {item.progress.delta_vs_previous.time_sec.toFixed(0)}s
-                      </div>
-                    </div>
-                    <div className="text-center">
-                      <div className="text-brand-text-dim">WPM Δ</div>
-                      <div className={`font-semibold ${
-                        item.progress.delta_vs_previous.wpm > 0 ? 'text-green-400' : 
-                        item.progress.delta_vs_previous.wpm < 0 ? 'text-red-400' : 'text-gray-400'
-                      }`}>
-                        {item.progress.delta_vs_previous.wpm > 0 ? '+' : ''}
-                        {item.progress.delta_vs_previous.wpm.toFixed(0)}
-                      </div>
-                    </div>
-                    <div className="text-center">
-                      <div className="text-brand-text-dim">Hints Δ</div>
-                      <div className={`font-semibold ${
-                        item.progress.delta_vs_previous.hints_used < 0 ? 'text-green-400' : 
-                        item.progress.delta_vs_previous.hints_used > 0 ? 'text-red-400' : 'text-gray-400'
-                      }`}>
-                        {item.progress.delta_vs_previous.hints_used > 0 ? '+' : ''}
-                        {item.progress.delta_vs_previous.hints_used}
-                      </div>
-                    </div>
-                    <div className="text-center">
-                      <div className="text-brand-text-dim">Trend</div>
-                      <div className="flex items-center justify-center gap-1">
-                        {getTrendIcon(item.progress.trend)}
-                        <span className="font-semibold text-white capitalize">
-                          {item.progress.trend}
-                        </span>
-                      </div>
-                    </div>
+                  ) : (
+                    <div className="text-xs text-brand-text-dim">Never practiced</div>
+                  )}
+
+                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                    {item.youtube_video_id && (
+                      <button
+                        onClick={() => handleStartEditYouTube({ type: 'item', itemId: item.id })}
+                        className="inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-brand-text-dim hover:text-brand-accent hover:border-brand-accent/40 transition-colors"
+                        title="Edit YouTube video link"
+                      >
+                        <LinkIcon className="w-3 h-3" />
+                        Edit video
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleStartPracticeItem(item)}
+                      disabled={loadingItem === item.id}
+                      className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-brand-accent text-brand-primary font-semibold text-xs rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+                    >
+                      {loadingItem === item.id ? (
+                        <>
+                          <SpinnerIcon className="w-3.5 h-3.5" />
+                          Loading...
+                        </>
+                      ) : (
+                        <>
+                          <PlayIcon className="w-3.5 h-3.5" />
+                          {item.status === 'completed' ? 'Practice Again' : 'Start Practice'}
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {editingYouTube && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={closeYouTubeEditor}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-white/10 bg-brand-elevated p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-semibold text-white">
+              {isItemEditor ? 'Attach YouTube Video' : 'Set Motivational YouTube URL'}
+            </h4>
+            {isItemEditor && (
+              <p className="text-xs text-brand-text-dim">
+                Lesson: <span className="font-mono text-brand-text">{editingYouTube.itemId}</span>
+              </p>
+            )}
+            <div className="space-y-2">
+              <input
+                type="url"
+                value={tempYouTubeUrl}
+                onChange={(e) => handleYouTubeUrlChange(e.target.value)}
+                placeholder={isItemEditor ? 'https://www.youtube.com/watch?v=...' : 'https://www.youtube.com/watch?v=... or playlist URL'}
+                className="w-full px-3 py-2 bg-brand-primary border border-white/10 rounded-lg text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/50"
+              />
+              <p className="text-[11px] text-brand-text-dim">
+                {isItemEditor
+                  ? 'Single YouTube video URL only (playlists not supported). Leave empty to remove the video link.'
+                  : 'Video or playlist URL used as motivation during Audio mode practice.'}
+              </p>
+              {youTubeValidation && !youTubeValidation.isValid && (
+                <p className="text-brand-error text-xs">{youTubeValidation.error}</p>
+              )}
+              {youTubeValidation && youTubeValidation.isValid && (
+                <p className="text-brand-success text-xs">
+                  ✓ Valid YouTube {isItemEditor ? 'video' : 'video/playlist'} URL
+                </p>
               )}
             </div>
-          ))
-        )}
-      </div>
-
-      {/* Completion Rules */}
-      <div className="mt-8 p-4 bg-brand-secondary/50 rounded-lg">
-        <h3 className="text-lg font-semibold text-white mb-2">Completion Rules</h3>
-        <p className="text-brand-text-dim">
-          Items are marked as <strong>completed</strong> when you achieve at least{' '}
-          <strong>{metadata.completion_rules.accuracy_pct_threshold}% accuracy</strong> in your latest attempt.
-        </p>
-      </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={closeYouTubeEditor}
+                className="px-4 py-2 bg-brand-secondary border border-white/10 hover:border-white/20 rounded-lg text-sm text-white transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveYouTubeUrl}
+                disabled={Boolean(tempYouTubeUrl.trim()) && Boolean(youTubeValidation && !youTubeValidation.isValid)}
+                className="px-4 py-2 bg-brand-accent hover:bg-sky-300 text-brand-primary font-semibold rounded-lg text-sm transition-colors disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showImportModal && vaultHandle.kind === 'tauri' && (
         <YoutubeImportModal

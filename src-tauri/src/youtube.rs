@@ -1,339 +1,30 @@
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use sha2::{Digest, Sha256};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, Window};
-use tokio::process::Command;
 use url::Url;
 
-const YT_DLP_RELEASE_BASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
-const QUICKJS_RELEASE_BASE: &str = "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0";
+const ANDROID_USER_AGENT: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14)";
+const PLAYER_ENDPOINT: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
 const NO_CAPTIONS_ERROR: &str = "This YouTube video has no English or Chinese subtitles/captions available. Choose a video with captions (CC) or add an .srt file manually.";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct YtDlpStatus {
-    pub installed: bool,
-    pub path: Option<String>,
-    pub version: Option<String>,
-    pub source: Option<String>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YoutubeImportResult {
     pub id: String,
+    pub video_id: String,
     pub title: String,
-    pub audio_file: String,
     pub subtitle_file: String,
     pub language: String,
     pub subtitle_source: String,
 }
 
-struct TempDirGuard(PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn platform_managed_binary_name() -> &'static str {
-    #[cfg(target_os = "windows")]
-    {
-        "yt-dlp.exe"
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "yt-dlp_macos"
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        "yt-dlp_linux_aarch64"
-    }
-    #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
-    {
-        "yt-dlp"
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        "yt-dlp"
-    }
-}
-
-fn platform_release_asset_name() -> &'static str {
-    #[cfg(target_os = "windows")]
-    {
-        "yt-dlp.exe"
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "yt-dlp_macos"
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        "yt-dlp_linux_aarch64"
-    }
-    #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
-    {
-        "yt-dlp_linux"
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        "yt-dlp"
-    }
-}
-
-fn platform_quickjs_asset() -> Option<(&'static str, &'static str, &'static str)> {
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
-        Some((
-            "qjs.exe",
-            "qjs-windows-x86_64.exe",
-            "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c",
-        ))
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        Some((
-            "qjs",
-            "qjs-darwin-arm64",
-            "7d5cb645b74e3c3f69b5b3b1c0467851d8d6e597c6edff12f60492a5af09e662",
-        ))
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        Some((
-            "qjs",
-            "qjs-darwin-x86_64",
-            "e1238931b00aa6957cd47d87708d01004c316be42e35bc973e54b519f75ea0a1",
-        ))
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        Some((
-            "qjs",
-            "qjs-linux-aarch64",
-            "c2169b136a273bd2663285eced4f6a192ed2d1786bc29e3e24b723dbd4ddbf12",
-        ))
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        Some((
-            "qjs",
-            "qjs-linux-x86_64",
-            "a3ccc5e977de30b9441a9100fa07479f2e307330d9df6cd62dec0ea7e14393cb",
-        ))
-    }
-    #[cfg(not(any(
-        all(target_os = "windows", target_arch = "x86_64"),
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "aarch64"),
-        all(target_os = "linux", target_arch = "x86_64"),
-    )))]
-    {
-        None
-    }
-}
-
-fn parse_node_major(version_output: &str) -> Option<u32> {
-    let trimmed = version_output.trim().trim_start_matches('v');
-    trimmed.split('.').next()?.parse::<u32>().ok()
-}
-
-async fn check_command_ok(program: &std::ffi::OsStr, arg: &str) -> Option<String> {
-    let mut cmd = Command::new(program);
-    cmd.arg(arg);
-    manage_command(&mut cmd);
-    let output = cmd.output().await.ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
-async fn ensure_js_runtime(app: &AppHandle, window: &Window) -> Result<String, String> {
-    let tools = tools_dir(app)?;
-    if let Some((managed_name, _, _)) = platform_quickjs_asset() {
-        let managed_qjs = tools.join(managed_name);
-        if managed_qjs.exists() && check_command_ok(managed_qjs.as_os_str(), "--version").await.is_some() {
-            return Ok(format!("quickjs:{}", managed_qjs.to_string_lossy()));
-        }
-    }
-
-    if check_command_ok(std::ffi::OsStr::new("deno"), "--version").await.is_some() {
-        return Ok("deno".to_string());
-    }
-    if let Some(ver) = check_command_ok(std::ffi::OsStr::new("node"), "-v").await {
-        if parse_node_major(&ver).is_some_and(|major| major >= 22) {
-            return Ok("node".to_string());
-        }
-    }
-    if check_command_ok(std::ffi::OsStr::new("qjs"), "--version").await.is_some() {
-        return Ok("quickjs".to_string());
-    }
-
-    let (managed_name, asset_name, expected_sha256) = platform_quickjs_asset().ok_or_else(|| {
-        "No supported JavaScript runtime found for yt-dlp on this platform.".to_string()
-    })?;
-
-    emit_progress(
-        window,
-        "downloading_tool",
-        "Downloading QuickJS runtime (verified with SHA-256)...",
-    );
-
-    tokio::fs::create_dir_all(&tools)
-        .await
-        .map_err(|e| format!("Failed to create tools directory: {e}"))?;
-
-    let client = reqwest::Client::builder()
-        .user_agent("hodoi-dictation/0.1")
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
-
-    let asset_url = format!("{QUICKJS_RELEASE_BASE}/{asset_name}");
-    let bytes = client
-        .get(&asset_url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to download QuickJS runtime: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("Failed to download QuickJS runtime: {e}"))?
-        .bytes()
-        .await
-        .map_err(|e| format!("Failed to read QuickJS download: {e}"))?;
-
-    let actual = hex::encode(Sha256::digest(&bytes));
-    if actual != expected_sha256 {
-        return Err(format!(
-            "QuickJS SHA-256 verification failed (expected {expected_sha256}, got {actual})"
-        ));
-    }
-
-    let final_path = tools.join(managed_name);
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let temp_path = tools.join(format!(".qjs-{}-{unique}.tmp", std::process::id()));
-
-    if let Err(e) = tokio::fs::write(&temp_path, &bytes).await {
-        let _ = tokio::fs::remove_file(&temp_path).await;
-        return Err(format!("Failed to write QuickJS binary: {e}"));
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o755)) {
-            let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err(format!("Failed to make QuickJS executable: {e}"));
-        }
-    }
-
-    if final_path.exists() {
-        let _ = tokio::fs::remove_file(&final_path).await;
-    }
-    if let Err(e) = tokio::fs::rename(&temp_path, &final_path).await {
-        let _ = tokio::fs::remove_file(&temp_path).await;
-        return Err(format!("Failed to install QuickJS runtime: {e}"));
-    }
-
-    if check_command_ok(final_path.as_os_str(), "--version").await.is_none() {
-        let _ = tokio::fs::remove_file(&final_path).await;
-        return Err("Installed QuickJS runtime failed health check.".to_string());
-    }
-
-    Ok(format!("quickjs:{}", final_path.to_string_lossy()))
-}
-
-fn manage_command(cmd: &mut Command) {
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(0x08000000);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = cmd;
-    }
-}
-
-fn tools_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let data_dir = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
-    Ok(data_dir.join("tools"))
-}
-
-fn managed_binary_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(tools_dir(app)?.join(platform_managed_binary_name()))
-}
-
-async fn run_version(program: &std::ffi::OsStr) -> Result<String, String> {
-    let mut cmd = Command::new(program);
-    cmd.arg("--version");
-    manage_command(&mut cmd);
-    let output = cmd
-        .output()
-        .await
-        .map_err(|e| format!("Failed to run yt-dlp: {e}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
-async fn detect_yt_dlp(app: &AppHandle) -> Result<YtDlpStatus, String> {
-    let managed_path = managed_binary_path(app)?;
-    if managed_path.exists() {
-        if let Ok(version) = run_version(managed_path.as_os_str()).await {
-            return Ok(YtDlpStatus {
-                installed: true,
-                path: Some(managed_path.to_string_lossy().into_owned()),
-                version: Some(version),
-                source: Some("managed".to_string()),
-            });
-        }
-    }
-
-    match run_version(std::ffi::OsStr::new("yt-dlp")).await {
-        Ok(version) => Ok(YtDlpStatus {
-            installed: true,
-            path: Some("yt-dlp".to_string()),
-            version: Some(version),
-            source: Some("system".to_string()),
-        }),
-        Err(_) => Ok(YtDlpStatus {
-            installed: false,
-            path: None,
-            version: None,
-            source: None,
-        }),
-    }
-}
-
-fn parse_checksum(sums: &str, asset_name: &str) -> Option<String> {
-    for line in sums.lines() {
-        let tokens: Vec<&str> = line.split_whitespace().collect();
-        if tokens.len() < 2 {
-            continue;
-        }
-        let matches_asset = tokens
-            .iter()
-            .any(|token| *token == asset_name || token.trim_start_matches('*') == asset_name);
-        if !matches_asset {
-            continue;
-        }
-        if let Some(hash) = tokens.iter().find(|token| {
-            token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit())
-        }) {
-            return Some(hash.to_ascii_lowercase());
-        }
-    }
-    None
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SelectedTrack {
+    base_url: String,
+    lang_code: String,
+    is_auto: bool,
+    dictation_language: String,
 }
 
 #[tauri::command]
@@ -346,111 +37,6 @@ pub fn ensure_default_vault(app: AppHandle) -> Result<String, String> {
     std::fs::create_dir_all(&vault_dir)
         .map_err(|e| format!("Failed to create default vault folder: {e}"))?;
     Ok(vault_dir.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-pub async fn yt_dlp_status(app: AppHandle) -> Result<YtDlpStatus, String> {
-    detect_yt_dlp(&app).await
-}
-
-#[tauri::command]
-pub async fn ensure_yt_dlp(app: AppHandle, force_update: bool) -> Result<YtDlpStatus, String> {
-    let current = detect_yt_dlp(&app).await?;
-    if current.installed && !force_update {
-        return Ok(current);
-    }
-
-    let tools = tools_dir(&app)?;
-    tokio::fs::create_dir_all(&tools)
-        .await
-        .map_err(|e| format!("Failed to create tools directory: {e}"))?;
-
-    let asset_name = platform_release_asset_name();
-    let checksum_url = format!("{YT_DLP_RELEASE_BASE}/SHA2-256SUMS");
-    let asset_url = format!("{YT_DLP_RELEASE_BASE}/{asset_name}");
-
-    let client = reqwest::Client::builder()
-        .user_agent("hodoi-dictation/0.1")
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
-
-    let sums = client
-        .get(&checksum_url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to download yt-dlp checksums: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("Failed to download yt-dlp checksums: {e}"))?
-        .text()
-        .await
-        .map_err(|e| format!("Failed to read yt-dlp checksums: {e}"))?;
-
-    let expected = parse_checksum(&sums, asset_name).ok_or_else(|| {
-        format!("SHA-256 checksum for {asset_name} was not found in SHA2-256SUMS")
-    })?;
-
-    let bytes = client
-        .get(&asset_url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to download yt-dlp: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("Failed to download yt-dlp: {e}"))?
-        .bytes()
-        .await
-        .map_err(|e| format!("Failed to read yt-dlp download: {e}"))?;
-
-    let actual = hex::encode(Sha256::digest(&bytes));
-    if actual.len() != 64 || expected.len() != 64 || actual != expected {
-        return Err(format!(
-            "yt-dlp SHA-256 verification failed (expected {expected}, got {actual})"
-        ));
-    }
-
-    let final_path = tools.join(platform_managed_binary_name());
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let temp_path = tools.join(format!(".yt-dlp-{}-{unique}.tmp", std::process::id()));
-
-    if let Err(e) = tokio::fs::write(&temp_path, &bytes).await {
-        let _ = tokio::fs::remove_file(&temp_path).await;
-        return Err(format!("Failed to write yt-dlp binary: {e}"));
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o755)) {
-            let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err(format!("Failed to make yt-dlp executable: {e}"));
-        }
-    }
-
-    if final_path.exists() {
-        let _ = tokio::fs::remove_file(&final_path).await;
-    }
-
-    if let Err(e) = tokio::fs::rename(&temp_path, &final_path).await {
-        let _ = tokio::fs::remove_file(&temp_path).await;
-        return Err(format!("Failed to install yt-dlp: {e}"));
-    }
-
-    let version = match run_version(final_path.as_os_str()).await {
-        Ok(version) => version,
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&final_path).await;
-            return Err(format!("Installed yt-dlp failed to run: {e}"));
-        }
-    };
-
-    Ok(YtDlpStatus {
-        installed: true,
-        path: Some(final_path.to_string_lossy().into_owned()),
-        version: Some(version),
-        source: Some("managed".to_string()),
-    })
 }
 
 fn is_valid_video_id(id: &str) -> bool {
@@ -534,6 +120,10 @@ fn sanitize_slug(title: &str, video_id: &str) -> String {
     format!("{slug}_{video_id}")
 }
 
+fn is_auto_track(track: &Value) -> bool {
+    track.get("kind").and_then(Value::as_str) == Some("asr")
+}
+
 fn language_codes(language: &str) -> &'static [&'static str] {
     if language == "zh" {
         &["zh-Hans", "zh-CN", "zh", "zh-Hant", "zh-TW"]
@@ -542,79 +132,373 @@ fn language_codes(language: &str) -> &'static [&'static str] {
     }
 }
 
-fn has_track(map: &serde_json::Map<String, Value>, key: &str) -> bool {
-    match map.get(key) {
-        Some(Value::Null) | None => false,
-        Some(Value::Array(items)) => !items.is_empty(),
-        Some(_) => true,
+fn track_language_rank(code: &str, language: &str) -> Option<usize> {
+    let codes = language_codes(language);
+    if let Some(index) = codes
+        .iter()
+        .position(|candidate| candidate.eq_ignore_ascii_case(code))
+    {
+        return Some(index);
     }
-}
-
-fn find_track(
-    map: &serde_json::Map<String, Value>,
-    language: &str,
-) -> Option<String> {
-    for code in language_codes(language) {
-        if has_track(map, code) {
-            return Some((*code).to_string());
-        }
-    }
-    let prefix = format!("{language}-");
-    let mut keys: Vec<String> = map
-        .keys()
-        .filter(|key| key.as_str() == language || key.starts_with(&prefix))
-        .filter(|key| has_track(map, key.as_str()))
-        .cloned()
-        .collect();
-    keys.sort();
-    keys.into_iter().next()
-}
-
-fn select_subtitle_track(
-    subtitles: &Value,
-    auto_captions: &Value,
-    lang_pref: &str,
-) -> Option<(String, bool, String)> {
-    let empty = serde_json::Map::new();
-    let subs = subtitles.as_object().unwrap_or(&empty);
-    let autos = auto_captions.as_object().unwrap_or(&empty);
-
-    let pick_for_language = |language: &str| -> Option<(String, bool, String)> {
-        let detected = if language == "zh" { "chinese" } else { "english" };
-        if let Some(code) = find_track(subs, language) {
-            return Some((code, false, detected.to_string()));
-        }
-        if let Some(code) = find_track(autos, language) {
-            return Some((code, true, detected.to_string()));
-        }
-        None
+    let lowered = code.to_ascii_lowercase();
+    let matches_prefix = if language == "zh" {
+        lowered.starts_with("zh")
+    } else {
+        lowered.starts_with("en-")
     };
+    matches_prefix.then_some(codes.len())
+}
 
-    match lang_pref {
-        "en" => pick_for_language("en"),
-        "zh" => pick_for_language("zh"),
-        _ => {
-            for language in ["en", "zh"] {
-                if let Some(code) = find_track(subs, language) {
-                    return Some((
-                        code,
-                        false,
-                        if language == "zh" { "chinese" } else { "english" }.to_string(),
-                    ));
-                }
-            }
-            for language in ["en", "zh"] {
-                if let Some(code) = find_track(autos, language) {
-                    return Some((
-                        code,
-                        true,
-                        if language == "zh" { "chinese" } else { "english" }.to_string(),
-                    ));
-                }
-            }
-            None
+fn pick_track(tracks: &[Value], language: &str, auto: bool) -> Option<SelectedTrack> {
+    tracks
+        .iter()
+        .filter(|track| is_auto_track(track) == auto)
+        .filter_map(|track| {
+            let code = track.get("languageCode").and_then(Value::as_str)?;
+            let base_url = track
+                .get("baseUrl")
+                .and_then(Value::as_str)
+                .filter(|url| !url.is_empty())?;
+            let rank = track_language_rank(code, language)?;
+            Some((
+                rank,
+                SelectedTrack {
+                    base_url: base_url.to_string(),
+                    lang_code: code.to_string(),
+                    is_auto: auto,
+                    dictation_language: if language == "zh" {
+                        "chinese"
+                    } else {
+                        "english"
+                    }
+                    .to_string(),
+                },
+            ))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, selected)| selected)
+}
+
+fn normalize_language_preference(value: &str) -> Option<&'static str> {
+    let lowered = value.trim().to_ascii_lowercase();
+    if lowered.starts_with("zh") {
+        Some("zh")
+    } else if lowered.starts_with("en") {
+        Some("en")
+    } else {
+        None
+    }
+}
+
+fn select_caption_track(
+    tracks: &[Value],
+    lang_pref: &str,
+    default_lang: Option<&str>,
+) -> Option<SelectedTrack> {
+    let pref = lang_pref.trim().to_ascii_lowercase();
+    if pref == "en" || pref == "zh" {
+        return pick_track(tracks, &pref, false).or_else(|| pick_track(tracks, &pref, true));
+    }
+
+    let inferred_default = default_lang
+        .and_then(normalize_language_preference)
+        .or_else(|| {
+            tracks
+                .iter()
+                .find(|track| !is_auto_track(track))
+                .and_then(|track| {
+                    track
+                        .get("languageCode")
+                        .and_then(Value::as_str)
+                        .and_then(normalize_language_preference)
+                })
+        });
+
+    if let Some(language) = inferred_default {
+        if let Some(selected) = pick_track(tracks, language, false) {
+            return Some(selected);
         }
     }
+    for language in ["en", "zh"] {
+        if let Some(selected) = pick_track(tracks, language, false) {
+            return Some(selected);
+        }
+    }
+    if let Some(language) = inferred_default {
+        if let Some(selected) = pick_track(tracks, language, true) {
+            return Some(selected);
+        }
+    }
+    for language in ["en", "zh"] {
+        if let Some(selected) = pick_track(tracks, language, true) {
+            return Some(selected);
+        }
+    }
+    None
+}
+
+fn decode_entity(entity: &str) -> Option<String> {
+    let value = match entity {
+        "amp" => "&".to_string(),
+        "lt" => "<".to_string(),
+        "gt" => ">".to_string(),
+        "quot" => "\"".to_string(),
+        "apos" => "'".to_string(),
+        "nbsp" => " ".to_string(),
+        _ => {
+            let numeric = entity.strip_prefix('#')?;
+            let code = if let Some(hex) = numeric
+                .strip_prefix('x')
+                .or_else(|| numeric.strip_prefix('X'))
+            {
+                u32::from_str_radix(hex, 16).ok()?
+            } else {
+                numeric.parse::<u32>().ok()?
+            };
+            char::from_u32(code)?.to_string()
+        }
+    };
+    Some(value)
+}
+
+fn decode_entities(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        output.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        if let Some(semi) = after.find(';') {
+            if let Some(decoded) = decode_entity(&after[..semi]) {
+                output.push_str(&decoded);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        output.push('&');
+        rest = after;
+    }
+    output.push_str(rest);
+    output
+}
+
+fn extract_cue_text(content: &str) -> String {
+    let mut raw_text = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(lt) = rest.find('<') {
+        raw_text.push_str(&rest[..lt]);
+        let after = &rest[lt..];
+        if let Some(gt) = after.find('>') {
+            let tag = after[1..gt].trim().trim_start_matches('/').to_ascii_lowercase();
+            if tag == "br" || tag == "br/" {
+                raw_text.push(' ');
+            }
+            rest = &after[gt + 1..];
+        } else {
+            raw_text.push_str(after);
+            rest = "";
+        }
+    }
+    raw_text.push_str(rest);
+    decode_entities(&raw_text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn parse_tag_attributes(tag: &str) -> Vec<(String, String)> {
+    let mut attributes = Vec::new();
+    let mut chars = tag.chars().peekable();
+
+    while matches!(chars.peek(), Some(ch) if !ch.is_whitespace() && *ch != '>') {
+        chars.next();
+    }
+
+    loop {
+        while matches!(chars.peek(), Some(ch) if ch.is_whitespace()) {
+            chars.next();
+        }
+        match chars.peek() {
+            None | Some('/') | Some('>') => break,
+            _ => {}
+        }
+
+        let mut name = String::new();
+        while let Some(&ch) = chars.peek() {
+            if ch.is_whitespace() || ch == '=' || ch == '/' || ch == '>' {
+                break;
+            }
+            name.push(ch);
+            chars.next();
+        }
+        while matches!(chars.peek(), Some(ch) if ch.is_whitespace()) {
+            chars.next();
+        }
+
+        if chars.peek() == Some(&'=') {
+            chars.next();
+            while matches!(chars.peek(), Some(ch) if ch.is_whitespace()) {
+                chars.next();
+            }
+            let quote = chars.peek().copied();
+            let value = if quote == Some('"') || quote == Some('\'') {
+                chars.next();
+                let delimiter = quote.unwrap();
+                let mut buf = String::new();
+                while let Some(ch) = chars.next() {
+                    if ch == delimiter {
+                        break;
+                    }
+                    buf.push(ch);
+                }
+                buf
+            } else {
+                let mut buf = String::new();
+                while let Some(&ch) = chars.peek() {
+                    if ch.is_whitespace() || ch == '/' || ch == '>' {
+                        break;
+                    }
+                    buf.push(ch);
+                    chars.next();
+                }
+                buf
+            };
+            if !name.is_empty() {
+                attributes.push((name.to_ascii_lowercase(), decode_entities(&value)));
+            }
+        } else if !name.is_empty() {
+            attributes.push((name.to_ascii_lowercase(), String::new()));
+        } else {
+            chars.next();
+        }
+    }
+
+    attributes
+}
+
+fn parse_millis(value: &str) -> Option<u64> {
+    let parsed = value.trim().parse::<f64>().ok()?;
+    if !parsed.is_finite() || parsed < 0.0 {
+        return None;
+    }
+    Some(parsed.round() as u64)
+}
+
+fn parse_seconds_to_millis(value: &str) -> Option<u64> {
+    let parsed = value.trim().parse::<f64>().ok()?;
+    if !parsed.is_finite() || parsed < 0.0 {
+        return None;
+    }
+    Some((parsed * 1000.0).round() as u64)
+}
+
+struct XmlCue {
+    start_ms: u64,
+    end_ms: Option<u64>,
+    text: String,
+}
+
+fn find_closing_tag(haystack: &str, lowercase_marker: &str) -> Option<usize> {
+    haystack.to_ascii_lowercase().find(lowercase_marker)
+}
+
+fn timedtext_xml_to_clean_srt(raw: &str) -> Result<String, String> {
+    let mut xml_cues: Vec<XmlCue> = Vec::new();
+    let mut rest = raw;
+
+    while let Some(lt) = rest.find('<') {
+        let after_lt = &rest[lt + 1..];
+        let Some(gt) = after_lt.find('>') else {
+            break;
+        };
+        let tag_content = &after_lt[..gt];
+        let tag_trimmed = tag_content.trim();
+        let lower = tag_trimmed.to_ascii_lowercase();
+
+        let tag_name = lower
+            .split(|ch: char| ch.is_whitespace() || ch == '/')
+            .next()
+            .unwrap_or("");
+        let is_p = tag_name == "p" && !lower.starts_with('/');
+        let is_text = tag_name == "text" && !lower.starts_with('/');
+
+        if is_p || is_text {
+            let attributes = parse_tag_attributes(tag_trimmed);
+            let attr = |key: &str| {
+                attributes
+                    .iter()
+                    .find(|(name, _)| name == key)
+                    .map(|(_, value)| value.as_str())
+            };
+            let content_start = &after_lt[gt + 1..];
+            let closing_marker = if is_p { "</p>" } else { "</text>" };
+            if let Some(close_index) = find_closing_tag(content_start, closing_marker) {
+                let content = &content_start[..close_index];
+                let text = extract_cue_text(content);
+                if !text.is_empty() {
+                    let start_ms = if is_p {
+                        attr("t").and_then(parse_millis)
+                    } else {
+                        attr("start").and_then(parse_seconds_to_millis)
+                    };
+                    if let Some(start_ms) = start_ms {
+                        let duration_ms = if is_p {
+                            attr("d").and_then(parse_millis)
+                        } else {
+                            attr("dur").and_then(parse_seconds_to_millis)
+                        };
+                        xml_cues.push(XmlCue {
+                            start_ms,
+                            end_ms: duration_ms.map(|duration| start_ms.saturating_add(duration)),
+                            text,
+                        });
+                    }
+                }
+                rest = &content_start[close_index + closing_marker.len()..];
+                continue;
+            }
+        }
+
+        rest = &after_lt[gt + 1..];
+    }
+
+    if xml_cues.is_empty() {
+        return Err("No valid subtitle cues found in the subtitle file.".to_string());
+    }
+
+    let mut cues: Vec<RawCleanCue> = Vec::new();
+    for index in 0..xml_cues.len() {
+        let cue = &xml_cues[index];
+        let mut end = cue.end_ms.unwrap_or(0);
+        if end <= cue.start_ms {
+            end = xml_cues
+                .get(index + 1)
+                .map(|next| next.start_ms)
+                .filter(|next_start| *next_start > cue.start_ms)
+                .unwrap_or(cue.start_ms + 2000);
+        }
+
+        if let Some(last) = cues.last_mut() {
+            if last.lines.len() == 1 && last.lines[0] == cue.text {
+                last.end = last.end.max(end);
+                continue;
+            }
+        }
+        cues.push(RawCleanCue {
+            start: cue.start_ms,
+            end,
+            lines: vec![cue.text.clone()],
+        });
+    }
+
+    format_cues_to_srt(&cues)
+}
+
+fn caption_body_to_clean_srt(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim_start_matches('\u{feff}').trim_start();
+    if trimmed.starts_with("WEBVTT") {
+        return vtt_to_clean_srt(raw);
+    }
+    timedtext_xml_to_clean_srt(trimmed)
 }
 
 fn clean_subtitle_line(line: &str) -> String {
@@ -641,16 +525,10 @@ fn clean_subtitle_line(line: &str) -> String {
         }
     }
 
-    let decoded = stripped
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&");
-
-    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+    decode_entities(&stripped)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn parse_time_token(token: &str) -> Option<u64> {
@@ -672,7 +550,11 @@ fn parse_time_token(token: &str) -> Option<u64> {
 
     let parts: Vec<&str> = main.split(':').collect();
     let (hours, minutes, seconds) = match parts.as_slice() {
-        [h, m, s] => (h.parse::<u64>().ok()?, m.parse::<u64>().ok()?, s.parse::<u64>().ok()?),
+        [h, m, s] => (
+            h.parse::<u64>().ok()?,
+            m.parse::<u64>().ok()?,
+            s.parse::<u64>().ok()?,
+        ),
         [m, s] => (0, m.parse::<u64>().ok()?, s.parse::<u64>().ok()?),
         _ => return None,
     };
@@ -702,6 +584,31 @@ fn text_is_prefix(prefix_text: &str, full_text: &str) -> bool {
     let compact_prefix: String = prefix_text.chars().filter(|c| !c.is_whitespace()).collect();
     let compact_full: String = full_text.chars().filter(|c| !c.is_whitespace()).collect();
     !compact_prefix.is_empty() && compact_full.starts_with(&compact_prefix)
+}
+
+fn format_srt_time(ms: u64) -> String {
+    let hours = ms / 3_600_000;
+    let minutes = (ms / 60_000) % 60;
+    let seconds = (ms / 1000) % 60;
+    let millis = ms % 1000;
+    format!("{hours:02}:{minutes:02}:{seconds:02},{millis:03}")
+}
+
+fn format_cues_to_srt(cues: &[RawCleanCue]) -> Result<String, String> {
+    if cues.is_empty() {
+        return Err("No valid subtitle cues found in the subtitle file.".to_string());
+    }
+    let mut output = String::new();
+    for (index, cue) in cues.iter().enumerate() {
+        output.push_str(&format!(
+            "{}\n{} --> {}\n{}\n\n",
+            index + 1,
+            format_srt_time(cue.start),
+            format_srt_time(cue.end),
+            cue.lines.join(" ")
+        ));
+    }
+    Ok(output)
 }
 
 fn vtt_to_clean_srt(raw: &str) -> Result<String, String> {
@@ -815,41 +722,18 @@ fn vtt_to_clean_srt(raw: &str) -> Result<String, String> {
         });
     }
 
-    if cleaned.is_empty() {
-        return Err("No valid subtitle cues found in the subtitle file.".to_string());
-    }
-
-    fn format_time(ms: u64) -> String {
-        let hours = ms / 3_600_000;
-        let minutes = (ms / 60_000) % 60;
-        let seconds = (ms / 1000) % 60;
-        let millis = ms % 1000;
-        format!("{hours:02}:{minutes:02}:{seconds:02},{millis:03}")
-    }
-
-    let mut output = String::new();
-    for (index, cue) in cleaned.iter().enumerate() {
-        output.push_str(&format!(
-            "{}\n{} --> {}\n{}\n\n",
-            index + 1,
-            format_time(cue.start),
-            format_time(cue.end),
-            cue.lines.join(" ")
-        ));
-    }
-    Ok(output)
+    format_cues_to_srt(&cleaned)
 }
 
 fn emit_progress(window: &Window, stage: &str, message: impl Into<String>) {
     let _ = window.emit(
         "youtube://progress",
-        serde_json::json!({ "stage": stage, "message": message.into() }),
+        json!({ "stage": stage, "message": message.into() }),
     );
 }
 
 #[tauri::command]
 pub async fn import_youtube_to_vault(
-    app: AppHandle,
     window: Window,
     url: String,
     vault_dir: String,
@@ -858,7 +742,6 @@ pub async fn import_youtube_to_vault(
     let video_id = extract_youtube_video_id(&url).ok_or_else(|| {
         "Invalid YouTube video URL. Please paste a single YouTube video link.".to_string()
     })?;
-    let canonical_url = format!("https://www.youtube.com/watch?v={video_id}");
 
     let vault_path = PathBuf::from(&vault_dir);
     let vault_meta = tokio::fs::metadata(&vault_path)
@@ -868,204 +751,126 @@ pub async fn import_youtube_to_vault(
         return Err(format!("Vault path is not a directory: {vault_dir}"));
     }
 
-    emit_progress(&window, "downloading_tool", "Checking yt-dlp...");
-    let status = detect_yt_dlp(&app).await?;
-    let yt_dlp_program = if status.installed {
-        status
-            .path
-            .ok_or_else(|| "yt-dlp binary path is unavailable.".to_string())?
-    } else {
-        emit_progress(&window, "downloading_tool", "Downloading yt-dlp (verified with SHA-256)...");
-        let installed = ensure_yt_dlp(app.clone(), false).await?;
-        installed
-            .path
-            .ok_or_else(|| "yt-dlp installation did not produce a binary.".to_string())?
-    };
-
-    let js_runtime = ensure_js_runtime(&app, &window).await?;
-
     emit_progress(&window, "fetching_info", "Fetching video information...");
-    let mut info_cmd = Command::new(&yt_dlp_program);
-    info_cmd
-        .arg("--dump-single-json")
-        .arg("--no-playlist")
-        .arg("--skip-download")
-        .arg("--js-runtimes")
-        .arg(&js_runtime)
-        .arg("--")
-        .arg(&canonical_url);
-    manage_command(&mut info_cmd);
-    let info_output = info_cmd
-        .output()
+    let client = reqwest::Client::builder()
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    let payload = json!({
+        "videoId": video_id,
+        "context": {
+            "client": {
+                "clientName": "ANDROID",
+                "clientVersion": "20.10.38",
+                "hl": "en",
+                "gl": "US"
+            }
+        }
+    });
+
+    let player_response = client
+        .post(PLAYER_ENDPOINT)
+        .header("User-Agent", ANDROID_USER_AGENT)
+        .json(&payload)
+        .send()
         .await
-        .map_err(|e| format!("Failed to run yt-dlp metadata fetch: {e}"))?;
-    if !info_output.status.success() {
+        .map_err(|e| format!("Failed to fetch YouTube video information: {e}"))?;
+    if !player_response.status().is_success() {
         return Err(format!(
-            "yt-dlp could not fetch video info: {}",
-            String::from_utf8_lossy(&info_output.stderr).trim()
+            "Failed to fetch YouTube video information (HTTP {}).",
+            player_response.status()
         ));
     }
+    let player: Value = player_response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse YouTube video information: {e}"))?;
 
-    let metadata: Value = serde_json::from_slice(&info_output.stdout)
-        .map_err(|e| format!("Failed to parse yt-dlp metadata: {e}"))?;
-    let title = metadata
-        .get("title")
+    if let Some(status) = player
+        .pointer("/playabilityStatus/status")
         .and_then(Value::as_str)
-        .unwrap_or("YouTube video")
+    {
+        if status != "OK" {
+            let reason = player
+                .pointer("/playabilityStatus/reason")
+                .and_then(Value::as_str)
+                .unwrap_or(status);
+            return Err(format!("YouTube video is not playable: {reason}"));
+        }
+    }
+
+    let title = player
+        .pointer("/videoDetails/title")
+        .and_then(Value::as_str)
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or("YouTube Video")
         .to_string();
 
-    let subtitles = metadata.get("subtitles").cloned().unwrap_or(Value::Null);
-    let auto_captions = metadata
-        .get("automatic_captions")
-        .cloned()
-        .unwrap_or(Value::Null);
+    let tracks = player
+        .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let default_lang = player
+        .pointer("/videoDetails/defaultAudioLanguage")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            player
+                .pointer("/videoDetails/defaultLanguage")
+                .and_then(Value::as_str)
+        })
+        .or_else(|| {
+            player
+                .pointer("/videoDetails/language")
+                .and_then(Value::as_str)
+        });
 
-    let selected = if lang_pref == "auto" {
-        let video_language = metadata
-            .get("language")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let mut found = None;
-        if video_language.starts_with("zh") {
-            found = select_subtitle_track(&subtitles, &auto_captions, "zh");
-        } else if video_language.starts_with("en") {
-            found = select_subtitle_track(&subtitles, &auto_captions, "en");
-        }
-        found.or_else(|| select_subtitle_track(&subtitles, &auto_captions, "auto"))
-    } else {
-        select_subtitle_track(&subtitles, &auto_captions, &lang_pref)
-    };
+    let selected =
+        select_caption_track(tracks, &lang_pref, default_lang).ok_or_else(|| NO_CAPTIONS_ERROR.to_string())?;
 
-    let (yt_lang_code, is_auto, detected_language) = selected.ok_or_else(|| NO_CAPTIONS_ERROR.to_string())?;
-    let slug = sanitize_slug(&title, &video_id);
-
-    let tmp_dir = vault_path.join(format!(".hodoi_yt_{video_id}"));
-    if tmp_dir.exists() {
-        let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
-    }
-    tokio::fs::create_dir_all(&tmp_dir)
+    emit_progress(&window, "downloading_subtitles", "Downloading subtitles...");
+    let caption_response = client
+        .get(&selected.base_url)
+        .header("User-Agent", ANDROID_USER_AGENT)
+        .send()
         .await
-        .map_err(|e| format!("Failed to create temporary import folder: {e}"))?;
-    let _temp_guard = TempDirGuard(tmp_dir.clone());
-
-    let audio_format_selector = if cfg!(target_os = "macos") {
-        "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio[ext=opus]/bestaudio"
-    } else {
-        "bestaudio[ext=webm]/bestaudio[ext=opus]/bestaudio[ext=m4a]/bestaudio"
-    };
-
-    emit_progress(&window, "downloading_media", format!("Downloading media for \"{title}\"..."));
-    let output_pattern = tmp_dir.join(format!("{slug}.%(ext)s"));
-    let mut download_cmd = Command::new(&yt_dlp_program);
-    download_cmd
-        .arg("--no-playlist")
-        .arg("--no-warnings")
-        .arg("--js-runtimes")
-        .arg(&js_runtime)
-        .arg("-f")
-        .arg(audio_format_selector)
-        .arg(if is_auto { "--write-auto-subs" } else { "--write-subs" })
-        .arg("--sub-langs")
-        .arg(&yt_lang_code)
-        .arg("--sub-format")
-        .arg("vtt/srt/best")
-        .arg("-o")
-        .arg(&output_pattern)
-        .arg("--")
-        .arg(&canonical_url);
-    manage_command(&mut download_cmd);
-    let download_output = download_cmd
-        .output()
-        .await
-        .map_err(|e| format!("Failed to run yt-dlp download: {e}"))?;
-    if !download_output.status.success() {
+        .map_err(|e| format!("Failed to download YouTube subtitles: {e}"))?;
+    if !caption_response.status().is_success() {
         return Err(format!(
-            "yt-dlp download failed: {}",
-            String::from_utf8_lossy(&download_output.stderr).trim()
+            "Failed to download YouTube subtitles (HTTP {}).",
+            caption_response.status()
         ));
     }
-
-    let mut audio_candidates: Vec<PathBuf> = Vec::new();
-    let mut subtitle_candidates: Vec<PathBuf> = Vec::new();
-    let mut entries = tokio::fs::read_dir(&tmp_dir)
+    let raw_captions = caption_response
+        .text()
         .await
-        .map_err(|e| format!("Failed to inspect temporary import folder: {e}"))?;
-    while let Some(entry) = entries
-        .next_entry()
-        .await
-        .map_err(|e| format!("Failed to inspect temporary import folder: {e}"))?
-    {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let extension = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(|ext| ext.to_ascii_lowercase())
-            .unwrap_or_default();
-        if matches!(
-            extension.as_str(),
-            "m4a" | "webm" | "opus" | "mp3" | "ogg" | "mp4" | "aac" | "wav"
-        ) {
-            audio_candidates.push(path);
-        } else if matches!(extension.as_str(), "vtt" | "srt") {
-            subtitle_candidates.push(path);
-        }
+        .map_err(|e| format!("Failed to read YouTube subtitles: {e}"))?;
+    if raw_captions.trim().is_empty() {
+        return Err("YouTube returned an empty subtitle file.".to_string());
     }
-    audio_candidates.sort();
-    subtitle_candidates.sort();
-
-    let audio_src = audio_candidates
-        .into_iter()
-        .next()
-        .ok_or_else(|| "yt-dlp did not produce an audio file.".to_string())?;
-    let subtitle_src = subtitle_candidates
-        .into_iter()
-        .next()
-        .ok_or_else(|| "yt-dlp did not produce a subtitle file.".to_string())?;
 
     emit_progress(&window, "normalizing_subtitles", "Normalizing subtitles...");
-    let raw_subtitles = tokio::fs::read_to_string(&subtitle_src)
+    let clean_srt = caption_body_to_clean_srt(&raw_captions)?;
+    let slug = sanitize_slug(&title, &video_id);
+    let subtitle_file = format!("{slug}.srt");
+    let subtitle_dest = vault_path.join(&subtitle_file);
+    tokio::fs::write(&subtitle_dest, clean_srt.as_bytes())
         .await
-        .map_err(|e| format!("Failed to read downloaded subtitles: {e}"))?;
-    let clean_srt = vtt_to_clean_srt(&raw_subtitles)?;
+        .map_err(|e| format!("Failed to write subtitle file: {e}"))?;
 
-    let audio_extension = audio_src
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.to_ascii_lowercase())
-        .unwrap_or_else(|| "m4a".to_string());
-    let audio_filename = format!("{slug}.{audio_extension}");
-    let subtitle_filename = format!("{slug}.srt");
-    let audio_dest = vault_path.join(&audio_filename);
-    let subtitle_dest = vault_path.join(&subtitle_filename);
-
-    if let Err(e) = tokio::fs::write(&subtitle_dest, clean_srt.as_bytes()).await {
-        return Err(format!("Failed to write subtitle file: {e}"));
-    }
-    for old_ext in ["m4a", "webm", "opus", "mp3", "ogg", "mp4", "aac", "wav"] {
-        let candidate = vault_path.join(format!("{slug}.{old_ext}"));
-        if candidate.exists() {
-            let _ = tokio::fs::remove_file(&candidate).await;
-        }
-    }
-    if let Err(e) = tokio::fs::rename(&audio_src, &audio_dest).await {
-        let _ = tokio::fs::remove_file(&subtitle_dest).await;
-        return Err(format!("Failed to move audio file into vault: {e}"));
-    }
-    let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
-
-    emit_progress(&window, "done", format!("Imported \"{title}\" into vault."));
+    emit_progress(
+        &window,
+        "done",
+        format!("Imported \"{title}\" subtitles into vault."),
+    );
 
     Ok(YoutubeImportResult {
         id: slug,
+        video_id,
         title,
-        audio_file: audio_filename,
-        subtitle_file: subtitle_filename,
-        language: detected_language,
-        subtitle_source: if is_auto { "auto" } else { "manual" }.to_string(),
+        subtitle_file,
+        language: selected.dictation_language,
+        subtitle_source: if selected.is_auto { "auto" } else { "manual" }.to_string(),
     })
 }
 
@@ -1074,12 +879,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn parses_node_major_version() {
-        assert_eq!(parse_node_major("v26.13.1\n"), Some(26));
-        assert_eq!(parse_node_major("v22.0.0"), Some(22));
-        assert_eq!(parse_node_major("v20.19.0"), Some(20));
-        assert_eq!(parse_node_major("invalid"), None);
+    fn track(url: &str, lang: &str, auto: bool) -> Value {
+        let mut value = json!({ "baseUrl": url, "languageCode": lang });
+        if auto {
+            value["kind"] = json!("asr");
+        }
+        value
     }
 
     #[test]
@@ -1102,7 +907,10 @@ mod tests {
             None
         );
         assert_eq!(extract_youtube_video_id("javascript:alert(1)"), None);
-        assert_eq!(extract_youtube_video_id("https://evil.example/watch?v=dQw4w9WgXcQ"), None);
+        assert_eq!(
+            extract_youtube_video_id("https://evil.example/watch?v=dQw4w9WgXcQ"),
+            None
+        );
         assert_eq!(extract_youtube_video_id("https://www.youtube.com/watch?v=short"), None);
     }
 
@@ -1115,53 +923,116 @@ mod tests {
         let long = sanitize_slug(&"A".repeat(100), "dQw4w9WgXcQ");
         let title_part = long.strip_suffix("_dQw4w9WgXcQ").unwrap();
         assert_eq!(title_part.len(), 48);
-        assert!(long.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert!(long
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         assert_eq!(sanitize_slug("你好", "dQw4w9WgXcQ"), "video_dQw4w9WgXcQ");
     }
 
     #[test]
-    fn selects_subtitle_tracks_by_language_and_priority() {
-        let manual = json!({
-            "en-GB": [{"ext": "vtt"}],
-            "zh-Hans": [{"ext": "vtt"}]
-        });
-        let auto = json!({
-            "en": [{"ext": "vtt"}],
-            "zh-CN": [{"ext": "vtt"}]
-        });
+    fn selects_caption_tracks_by_language_and_priority() {
+        let mixed = vec![
+            track("https://example.com/en-auto", "en", true),
+            track("https://example.com/en-gb", "en-GB", false),
+            track("https://example.com/zh-hans", "zh-Hans", false),
+            track("https://example.com/zh-auto", "zh-CN", true),
+        ];
 
         assert_eq!(
-            select_subtitle_track(&manual, &auto, "en"),
-            Some(("en-GB".to_string(), false, "english".to_string()))
+            select_caption_track(&mixed, "en", None),
+            Some(SelectedTrack {
+                base_url: "https://example.com/en-gb".to_string(),
+                lang_code: "en-GB".to_string(),
+                is_auto: false,
+                dictation_language: "english".to_string(),
+            })
         );
         assert_eq!(
-            select_subtitle_track(&manual, &auto, "zh"),
-            Some(("zh-Hans".to_string(), false, "chinese".to_string()))
+            select_caption_track(&mixed, "zh", None),
+            Some(SelectedTrack {
+                base_url: "https://example.com/zh-hans".to_string(),
+                lang_code: "zh-Hans".to_string(),
+                is_auto: false,
+                dictation_language: "chinese".to_string(),
+            })
         );
         assert_eq!(
-            select_subtitle_track(&manual, &auto, "auto"),
-            Some(("en-GB".to_string(), false, "english".to_string()))
+            select_caption_track(&mixed, "auto", None).map(|selected| selected.base_url),
+            Some("https://example.com/en-gb".to_string())
+        );
+        assert_eq!(
+            select_caption_track(&mixed, "auto", Some("zh-CN")).map(|selected| selected.base_url),
+            Some("https://example.com/zh-hans".to_string())
         );
 
-        let empty = json!({});
+        let auto_only = vec![
+            track("https://example.com/en-auto", "en", true),
+            track("https://example.com/zh-auto", "zh-CN", true),
+        ];
         assert_eq!(
-            select_subtitle_track(&empty, &auto, "auto"),
-            Some(("en".to_string(), true, "english".to_string()))
+            select_caption_track(&auto_only, "en", None).map(|selected| selected.base_url),
+            Some("https://example.com/en-auto".to_string())
         );
-        assert_eq!(select_subtitle_track(&empty, &empty, "auto"), None);
-        assert_eq!(select_subtitle_track(&empty, &empty, "en"), None);
-
-        let zh_manual_only = json!({ "zh-CN": [{"ext": "vtt"}] });
         assert_eq!(
-            select_subtitle_track(&zh_manual_only, &auto, "auto"),
-            Some(("zh-CN".to_string(), false, "chinese".to_string()))
+            select_caption_track(&auto_only, "zh", None).map(|selected| selected.base_url),
+            Some("https://example.com/zh-auto".to_string())
+        );
+        assert_eq!(
+            select_caption_track(&auto_only, "auto", Some("zh")).map(|selected| selected.base_url),
+            Some("https://example.com/zh-auto".to_string())
+        );
+        assert_eq!(
+            select_caption_track(&auto_only, "auto", None).map(|selected| selected.base_url),
+            Some("https://example.com/en-auto".to_string())
+        );
+
+        let manual_wins = vec![
+            track("https://example.com/en-auto", "en", true),
+            track("https://example.com/zh-hans", "zh-Hans", false),
+        ];
+        let selected = select_caption_track(&manual_wins, "auto", None).unwrap();
+        assert_eq!(selected.base_url, "https://example.com/zh-hans");
+        assert_eq!(selected.dictation_language, "chinese");
+        assert!(!selected.is_auto);
+
+        let empty: Vec<Value> = Vec::new();
+        assert_eq!(select_caption_track(&empty, "auto", None), None);
+        assert_eq!(select_caption_track(&empty, "en", None), None);
+        assert_eq!(select_caption_track(&empty, "zh", None), None);
+    }
+
+    #[test]
+    fn converts_timedtext_format3_xml_to_clean_srt() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8" ?><transcript>
+<p t="500" d="1500">Hello &amp; welcome</p>
+<p t="2000" d="2000"><s>Second</s> <s>line</s> &lt;ok&gt; &#39;quoted&#39; &#x4F60;</p>
+<p t="4000" d="1500">你好，世界！</p>
+<p t="5500" d="1000">你好，世界！</p>
+<p t="6500" d="1200">   </p>
+<p t="7000">Fallback</p>
+</transcript>"#;
+
+        let srt = caption_body_to_clean_srt(xml).unwrap();
+        assert_eq!(
+            srt,
+            "1\n00:00:00,500 --> 00:00:02,000\nHello & welcome\n\n2\n00:00:02,000 --> 00:00:04,000\nSecond line <ok> 'quoted' 你\n\n3\n00:00:04,000 --> 00:00:06,500\n你好，世界！\n\n4\n00:00:07,000 --> 00:00:09,000\nFallback\n\n"
+        );
+    }
+
+    #[test]
+    fn converts_legacy_text_xml_to_clean_srt() {
+        let xml = r#"<transcript><text start="1.5" dur="2.25">Hello &amp; welcome</text><text start="4" dur="1">你好</text></transcript>"#;
+        let srt = caption_body_to_clean_srt(xml).unwrap();
+        assert_eq!(
+            srt,
+            "1\n00:00:01,500 --> 00:00:03,750\nHello & welcome\n\n2\n00:00:04,000 --> 00:00:05,000\n你好\n\n"
         );
     }
 
     #[test]
     fn converts_standard_vtt_to_clean_srt() {
         let vtt = "\u{feff}WEBVTT\nKind: captions\nLanguage: en\n\nNOTE a comment\n\n1\n00:00:01.000 --> 00:00:03.500 align:start position:0%\n<v Speaker>Hello &amp; welcome</v>\n\n00:00:04.000 --> 00:00:06.000\n<00:00:05.000>Second line\n";
-        let srt = vtt_to_clean_srt(vtt).unwrap();
+        let srt = caption_body_to_clean_srt(vtt).unwrap();
         assert_eq!(
             srt,
             "1\n00:00:01,000 --> 00:00:03,500\nHello & welcome\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond line\n\n"
@@ -1193,7 +1064,7 @@ a test
 00:00:08.000 --> 00:00:09.000
 a test
 ";
-        let srt = vtt_to_clean_srt(vtt).unwrap();
+        let srt = caption_body_to_clean_srt(vtt).unwrap();
         assert_eq!(
             srt,
             "1\n00:00:00,000 --> 00:00:02,000\nhello world\n\n2\n00:00:02,000 --> 00:00:04,000\nthis is\n\n3\n00:00:04,000 --> 00:00:09,000\na test\n\n"
@@ -1203,7 +1074,7 @@ a test
     #[test]
     fn converts_chinese_vtt_and_passes_through_srt() {
         let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n你好，世界！\n";
-        let srt = vtt_to_clean_srt(vtt).unwrap();
+        let srt = caption_body_to_clean_srt(vtt).unwrap();
         assert_eq!(srt, "1\n00:00:01,000 --> 00:00:02,500\n你好，世界！\n\n");
 
         let input_srt = "1\n00:00:01,000 --> 00:00:02,500\nHello there\n\n2\n00:00:03,000 --> 00:00:04,000\nGeneral Kenobi\n";

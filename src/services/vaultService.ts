@@ -221,20 +221,43 @@ export class VaultService {
    */
   private static findMatchingPairs(audioFiles: string[], srtFiles: string[]): Array<{
     id: string;
-    audioFile: string;
+    audioFile: string | null;
     srtFile: string;
+    youtubeVideoId?: string;
   }> {
-    const pairs: Array<{ id: string; audioFile: string; srtFile: string }> = [];
+    const pairs: Array<{
+      id: string;
+      audioFile: string | null;
+      srtFile: string;
+      youtubeVideoId?: string;
+    }> = [];
+    const matchedSrts = new Set<string>();
 
     for (const audioFile of audioFiles) {
       const baseName = this.getBaseName(audioFile);
       const matchingSrt = srtFiles.find(srtFile => this.getBaseName(srtFile) === baseName);
 
       if (matchingSrt) {
+        matchedSrts.add(matchingSrt);
         pairs.push({
           id: baseName,
           audioFile,
-          srtFile: matchingSrt
+          srtFile: matchingSrt,
+          youtubeVideoId: this.extractVideoIdFromItemId(baseName)
+        });
+      }
+    }
+
+    for (const srtFile of srtFiles) {
+      if (matchedSrts.has(srtFile)) continue;
+      const baseName = this.getBaseName(srtFile);
+      const videoId = this.extractVideoIdFromItemId(baseName);
+      if (videoId) {
+        pairs.push({
+          id: baseName,
+          audioFile: null,
+          srtFile,
+          youtubeVideoId: videoId
         });
       }
     }
@@ -287,7 +310,8 @@ export class VaultService {
         previous: null,
         delta_vs_previous: null,
         trend: 'none' as VaultTrend
-      }
+      },
+      youtube_video_id: pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id)
     }));
 
     return {
@@ -328,27 +352,86 @@ export class VaultService {
             previous: null,
             delta_vs_previous: null,
             trend: 'none' as VaultTrend
-          }
+          },
+          youtube_video_id: pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id)
         });
       }
     }
 
     const pairById = new Map(scanResult.pairs.map(pair => [pair.id, pair]));
-    const filteredItems = existingMetadata.items
-      .filter(item => pairById.has(item.id))
-      .map(item => {
-        const pair = pairById.get(item.id)!;
-        return {
+    const srtFileSet = new Set(scanResult.srtFiles);
+    const filteredItems: VaultItem[] = [];
+
+    for (const item of existingMetadata.items) {
+      const pair = pairById.get(item.id);
+      if (pair) {
+        filteredItems.push({
           ...item,
           audio_file: pair.audioFile,
-          subtitle_file: pair.srtFile
-        };
-      });
+          subtitle_file: pair.srtFile,
+          youtube_video_id:
+            item.youtube_video_id || pair.youtubeVideoId || this.extractVideoIdFromItemId(item.id)
+        });
+      } else if (
+        item.audio_file === null &&
+        item.youtube_video_id &&
+        srtFileSet.has(item.subtitle_file)
+      ) {
+        filteredItems.push({ ...item });
+      }
+    }
 
     return {
       ...existingMetadata,
       updated_at: new Date().toISOString(),
       items: [...filteredItems, ...newItems].sort((a, b) => a.id.localeCompare(b.id))
+    };
+  }
+
+  /**
+   * Insert or update a subtitle-only YouTube item while preserving progress and any existing audio file
+   */
+  static upsertYoutubeItem(
+    metadata: VaultMetadata,
+    input: { id: string; title: string; subtitle_file: string; youtube_video_id: string }
+  ): VaultMetadata {
+    const existingIndex = metadata.items.findIndex(item => item.id === input.id);
+    let items: VaultItem[];
+
+    if (existingIndex >= 0) {
+      items = [...metadata.items];
+      items[existingIndex] = {
+        ...metadata.items[existingIndex],
+        title: input.title,
+        subtitle_file: input.subtitle_file,
+        youtube_video_id: input.youtube_video_id
+      };
+    } else {
+      items = [
+        ...metadata.items,
+        {
+          id: input.id,
+          title: input.title,
+          audio_file: null,
+          subtitle_file: input.subtitle_file,
+          youtube_video_id: input.youtube_video_id,
+          last_practiced: null,
+          status: 'pending' as VaultItemStatus,
+          progress: {
+            metric_type: metadata.items[0]?.progress.metric_type || 'WER',
+            latest: null,
+            previous: null,
+            delta_vs_previous: null,
+            trend: 'none' as VaultTrend
+          }
+        }
+      ];
+    }
+
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: items.sort((a, b) => a.id.localeCompare(b.id))
     };
   }
 
@@ -432,6 +515,40 @@ export class VaultService {
     } catch (error) {
       console.error('Error saving to recent vaults:', error);
     }
+  }
+
+  /**
+   * Extract an 11-character YouTube video ID from a slug-prefixed item ID.
+   */
+  static extractVideoIdFromItemId(id: string): string | undefined {
+    const match = id.match(/_([A-Za-z0-9_-]{11})$/);
+    return match ? match[1] : undefined;
+  }
+
+  /**
+   * Attach, change, or remove the YouTube video ID for an existing vault item.
+   */
+  static attachYoutubeVideo(
+    metadata: VaultMetadata,
+    itemId: string,
+    youtubeVideoId: string | undefined
+  ): VaultMetadata {
+    const itemIndex = metadata.items.findIndex(item => item.id === itemId);
+    if (itemIndex === -1) {
+      throw new Error(`Item with ID ${itemId} not found`);
+    }
+
+    const updatedItems = [...metadata.items];
+    updatedItems[itemIndex] = {
+      ...metadata.items[itemIndex],
+      youtube_video_id: youtubeVideoId || undefined
+    };
+
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: updatedItems
+    };
   }
 
   /**

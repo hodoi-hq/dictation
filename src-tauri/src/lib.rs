@@ -53,8 +53,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_oauth_loopback,
             youtube::ensure_default_vault,
-            youtube::yt_dlp_status,
-            youtube::ensure_yt_dlp,
             youtube::import_youtube_to_vault,
         ])
         .run(tauri::generate_context!())

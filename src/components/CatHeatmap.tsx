@@ -82,53 +82,55 @@ const CatHeatmap: React.FC = () => {
     };
 
     return (
-        <div className="bg-brand-secondary/50 p-4 sm:p-6 rounded-lg border border-gray-700">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4">
-                <h3 className="text-xl font-bold text-white">Practice Activity</h3>
-                <div className="flex items-center gap-2 mt-2 sm:mt-0 bg-brand-primary text-brand-accent px-3 py-1 rounded-full">
-                    <TrophyIcon className="w-5 h-5" />
-                    <span className="font-bold text-lg">{totalBlocks.toLocaleString()}</span>
-                    <span className="text-sm text-brand-text-dim">Blocks Solved</span>
+        <div className="bg-brand-secondary p-4 rounded-xl border border-white/10 h-full">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+                <h3 className="text-sm font-semibold text-white">Practice Activity</h3>
+                <div className="flex items-center gap-1.5 bg-brand-primary text-brand-accent px-2.5 py-1 rounded-full border border-white/5">
+                    <TrophyIcon className="w-3.5 h-3.5" />
+                    <span className="font-bold text-sm tabular-nums">{totalBlocks.toLocaleString()}</span>
+                    <span className="text-[11px] text-brand-text-dim">Blocks Solved</span>
                 </div>
             </div>
-            
-            <div className="flex flex-col items-center">
-                <div className="grid grid-flow-col grid-rows-7 gap-px sm:gap-1">
-                    {allDays.map((date, index) => {
-                        if (!date) {
-                            return <div key={`empty-${index}`} className="w-2 h-2 sm:w-3 md:w-4" />;
-                        }
-                        const dateString = getDateString(date);
-                        const data = activityData[dateString];
-                        const practiceTime = data?.practiceTime || 0;
-                        const blocksSolved = data?.blocksSolved || 0;
-                        const title = `${date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}\nPractice: ${formatTime(practiceTime)}\nSolved: ${blocksSolved} blocks`;
-                        const isToday = date.getTime() === todayDateOnly.getTime();
 
-                        return (
-                            <div
-                                key={dateString}
-                                className={`w-2 h-2 sm:w-3 sm:h-3 md:w-4 md:h-4 rounded-sm ${getColorClass(practiceTime)} ${isToday ? 'ring-2 ring-sky-300 ring-offset-brand-secondary ring-offset-2' : ''}`}
-                                title={title}
-                            />
-                        );
-                    })}
+            <div className="flex flex-col">
+                <div className="overflow-x-auto pb-1">
+                    <div className="grid grid-flow-col grid-rows-7 gap-1 min-w-max mx-auto">
+                        {allDays.map((date, index) => {
+                            if (!date) {
+                                return <div key={`empty-${index}`} className="w-3 h-3 md:w-3.5 md:h-3.5" />;
+                            }
+                            const dateString = getDateString(date);
+                            const data = activityData[dateString];
+                            const practiceTime = data?.practiceTime || 0;
+                            const blocksSolved = data?.blocksSolved || 0;
+                            const title = `${date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}\nPractice: ${formatTime(practiceTime)}\nSolved: ${blocksSolved} blocks`;
+                            const isToday = date.getTime() === todayDateOnly.getTime();
+
+                            return (
+                                <div
+                                    key={dateString}
+                                    className={`w-3 h-3 md:w-3.5 md:h-3.5 rounded-sm ${getColorClass(practiceTime)} ${isToday ? 'ring-2 ring-sky-300 ring-offset-brand-secondary ring-offset-2' : ''}`}
+                                    title={title}
+                                />
+                            );
+                        })}
+                    </div>
                 </div>
-                <div className="flex justify-end items-center gap-x-4 gap-y-2 flex-wrap mt-4 text-xs text-brand-text-dim w-full">
-                    <div className="flex items-center gap-1.5" title="Less than 1 hour of practice">
-                        <div className="w-3 h-3 rounded-sm bg-brand-accent/20" />
+                <div className="flex justify-end items-center gap-x-3 gap-y-1 flex-wrap mt-3 text-[11px] text-brand-text-dim w-full">
+                    <div className="flex items-center gap-1" title="Less than 1 hour of practice">
+                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent/20" />
                         <span>{'<1h'}</span>
                     </div>
-                    <div className="flex items-center gap-1.5" title="1 to 2 hours of practice">
-                        <div className="w-3 h-3 rounded-sm bg-brand-accent/50" />
+                    <div className="flex items-center gap-1" title="1 to 2 hours of practice">
+                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent/50" />
                         <span>1h+</span>
                     </div>
-                    <div className="flex items-center gap-1.5" title="2 to 4 hours of practice">
-                        <div className="w-3 h-3 rounded-sm bg-brand-accent/80" />
+                    <div className="flex items-center gap-1" title="2 to 4 hours of practice">
+                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent/80" />
                         <span>2h+</span>
                     </div>
-                    <div className="flex items-center gap-1.5" title="Over 4 hours of practice">
-                        <div className="w-3 h-3 rounded-sm bg-brand-accent" />
+                    <div className="flex items-center gap-1" title="Over 4 hours of practice">
+                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent" />
                         <span>4h+</span>
                     </div>
                 </div>

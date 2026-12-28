@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { validateYouTubeUrl } from '../services/youtubeService';
+import { getYouTubeThumbnail, validateYouTubeUrl } from '../services/youtubeService';
 import {
-  ensureYtDlp,
-  getYtDlpStatus,
   importYoutubeToVault,
   onYoutubeProgress,
   type YoutubeImportProgress,
   type YoutubeImportResult,
-  type YtDlpStatus,
 } from '../services/youtubeImportService';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { SpinnerIcon, XMarkIcon } from './icons';
@@ -21,9 +18,6 @@ interface YoutubeImportModalProps {
 const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClose, onImported }) => {
   const [url, setUrl] = useState('');
   const [langPref, setLangPref] = useState<'auto' | 'en' | 'zh'>('auto');
-  const [status, setStatus] = useState<YtDlpStatus | null>(null);
-  const [statusLoading, setStatusLoading] = useState(true);
-  const [updatingTool, setUpdatingTool] = useState(false);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<YoutubeImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,49 +27,24 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
     return validateYouTubeUrl(url);
   }, [url]);
 
-  useEffect(() => {
-    let cancelled = false;
-    getYtDlpStatus()
-      .then((result) => {
-        if (!cancelled) setStatus(result);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (!cancelled) setStatusLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const thumbnailUrl = validation?.isValid ? getYouTubeThumbnail(url, 'high') : null;
 
   useEffect(() => {
     let cancelled = false;
     let unlisten: UnlistenFn | undefined;
     onYoutubeProgress((payload) => {
       if (!cancelled) setProgress(payload);
-    }).then((stop) => {
-      if (cancelled) stop();
-      else unlisten = stop;
-    }).catch(() => {});
+    })
+      .then((stop) => {
+        if (cancelled) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
       unlisten?.();
     };
   }, []);
-
-  const handleUpdateTool = async () => {
-    setUpdatingTool(true);
-    setError(null);
-    try {
-      setStatus(await ensureYtDlp(true));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setUpdatingTool(false);
-    }
-  };
 
   const handleImport = async () => {
     if (!validation?.isValid) return;
@@ -95,7 +64,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-brand-secondary p-6 rounded-lg shadow-xl w-full max-w-lg border border-gray-700">
+      <div className="bg-brand-secondary p-6 rounded-lg shadow-xl w-full max-w-lg border border-gray-700 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-white">Import from YouTube</h2>
           <button
@@ -133,6 +102,20 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
             </p>
           </div>
 
+          {thumbnailUrl && (
+            <div className="aspect-video w-full overflow-hidden rounded-lg border border-white/10 bg-black">
+              <img
+                src={thumbnailUrl}
+                alt="YouTube video thumbnail"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+
+          <p className="text-xs text-brand-text-dim">
+            Imports subtitles (.srt) only — streams video directly via YouTube's official player (no media downloaded).
+          </p>
+
           <div>
             <label htmlFor="youtube-import-lang" className="block text-sm font-medium text-brand-text-dim mb-1">
               Subtitle language
@@ -148,28 +131,6 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
               <option value="en">English</option>
               <option value="zh">Chinese</option>
             </select>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 p-3 bg-brand-primary rounded-md">
-            <div className="text-sm">
-              {statusLoading ? (
-                <span className="text-brand-text-dim">Checking yt-dlp...</span>
-              ) : status?.installed ? (
-                <span className="text-green-400">
-                  yt-dlp {status.source === 'managed' ? '(managed)' : '(system)'}
-                  {status.version ? ` ${status.version}` : ''}
-                </span>
-              ) : (
-                <span className="text-brand-text-dim">yt-dlp not installed (downloads with SHA-256 check on first import)</span>
-              )}
-            </div>
-            <button
-              onClick={handleUpdateTool}
-              disabled={updatingTool || importing || statusLoading}
-              className="shrink-0 px-3 py-1.5 text-sm bg-brand-secondary hover:bg-gray-600 rounded-md text-white disabled:opacity-50 transition-colors"
-            >
-              {updatingTool ? 'Updating...' : 'Update yt-dlp'}
-            </button>
           </div>
 
           {progress && (
@@ -198,7 +159,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
               disabled={!validation?.isValid || importing || !vaultDir}
               className="px-4 py-2 bg-brand-accent hover:bg-sky-400 text-brand-primary font-semibold rounded-md text-sm disabled:bg-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors"
             >
-              {importing ? 'Importing...' : 'Import Video'}
+              {importing ? 'Importing...' : 'Import Subtitles'}
             </button>
           </div>
         </div>

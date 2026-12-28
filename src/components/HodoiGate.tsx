@@ -114,7 +114,7 @@ const HodoiGate: React.FC<HodoiGateProps> = ({ onSignedIn }) => {
 
   return (
     <div className="min-h-screen bg-brand-primary text-brand-text flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-2xl bg-brand-secondary/60 rounded-xl shadow-2xl border border-brand-secondary p-6 sm:p-8 space-y-6">
+      <div className="w-full max-w-2xl bg-brand-secondary/70 rounded-xl shadow-2xl border border-white/10 p-6 sm:p-8 space-y-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-extrabold text-white tracking-tight">{t.title}</h1>
@@ -215,45 +215,48 @@ export const HodoiAccountBar: React.FC<HodoiAccountBarProps> = ({
   };
 
   return (
-    <div className="w-full max-w-7xl mb-4 rounded-lg border border-brand-secondary bg-brand-secondary/60 px-4 py-2 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold text-white truncate">{session.displayName}</span>
-          <span className="rounded-full bg-brand-accent/20 px-2 py-0.5 text-xs text-brand-accent">
+    <div className="rounded-xl border border-white/10 bg-brand-secondary/80 p-3 text-sm space-y-2.5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="w-7 h-7 rounded-full bg-brand-accent/15 text-brand-accent flex items-center justify-center text-xs font-bold shrink-0">
+          {session.displayName.slice(0, 1).toUpperCase()}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-white truncate">{session.displayName}</p>
+          <span className="rounded-full bg-brand-accent/15 px-1.5 py-0.5 text-[10px] text-brand-accent">
             {session.mode === 'connect' ? 'HODOI Connect' : 'Local rehearsal'}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {session.mode === 'connect' && (
-            <>
-              <span className="text-brand-text-dim">{pendingCount} pending</span>
-              <button
-                type="button"
-                onClick={handleSync}
-                disabled={syncing || pendingCount === 0}
-                className="px-3 py-1 rounded-md bg-brand-accent text-brand-primary font-semibold hover:bg-sky-400 disabled:bg-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors"
-              >
-                {syncing ? 'Syncing...' : 'Sync now'}
-              </button>
-            </>
-          )}
+      </div>
+      {session.mode === 'connect' && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-brand-text-dim">{pendingCount} pending</span>
           <button
             type="button"
-            onClick={() => setShowPrivacy(true)}
-            className="px-3 py-1 rounded-md border border-gray-600 text-brand-text-dim hover:text-white hover:border-brand-accent transition-colors"
+            onClick={handleSync}
+            disabled={syncing || pendingCount === 0}
+            className="px-2.5 py-1 rounded-md bg-brand-accent text-brand-primary text-xs font-semibold hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors"
           >
-            Privacy
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="px-3 py-1 rounded-md border border-gray-600 text-brand-text-dim hover:text-white hover:border-brand-accent transition-colors"
-          >
-            Sign out
+            {syncing ? 'Syncing...' : 'Sync'}
           </button>
         </div>
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setShowPrivacy(true)}
+          className="flex-1 px-2 py-1 rounded-md border border-white/10 text-xs text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+        >
+          Privacy
+        </button>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="flex-1 px-2 py-1 rounded-md border border-white/10 text-xs text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+        >
+          Sign out
+        </button>
       </div>
-      {status && <p className="mt-1 text-xs text-brand-text-dim">{status}</p>}
+      {status && <p className="text-[11px] text-brand-text-dim">{status}</p>}
 
       {showPrivacy && (
         <div
@@ -264,7 +267,7 @@ export const HodoiAccountBar: React.FC<HodoiAccountBarProps> = ({
           onClick={() => setShowPrivacy(false)}
         >
           <div
-            className="w-full max-w-xl rounded-xl bg-brand-secondary border border-gray-600 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-xl rounded-xl bg-brand-secondary border border-white/10 p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4">

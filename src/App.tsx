@@ -5,7 +5,8 @@ import VaultLibrary from './components/VaultLibrary';
 import VaultPanel from './components/VaultPanel';
 import VaultPracticeView from './components/VaultPracticeView';
 import CatHeatmap from './components/CatHeatmap';
-import HodoiGate, { HodoiAccountBar } from './components/HodoiGate';
+import AppShell, { type RecentVault } from './components/AppShell';
+import HodoiGate from './components/HodoiGate';
 import { VaultService, type VaultHandle } from './services/vaultService';
 import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
@@ -28,6 +29,7 @@ const App: React.FC = () => {
   const [heatmapKey, setHeatmapKey] = useState(0);
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
   const autoOpenedRef = useRef(false);
 
   const [vaultMetadata, setVaultMetadata] = useState<VaultMetadata | null>(null);
@@ -95,19 +97,45 @@ const App: React.FC = () => {
       });
   }, [session]);
 
-  const handleVaultPractice = (set: PracticeSet, url: string, item: VaultItem) => {
+  const handleVaultPractice = (set: PracticeSet, url: string | null, item: VaultItem) => {
     setPracticeSet(set);
     setMediaUrl(url);
     setVaultItem(item);
     setYoutubeUrl(vaultMetadata?.motivational_youtube_url || '');
+    setFocusMode(false);
     setView('vault_practice');
   };
 
   const handleVaultSelected = (metadata: VaultMetadata, handle: VaultHandle) => {
+    revokeMediaUrl();
+    setPracticeSet(null);
+    setMediaUrl(null);
+    setVaultItem(null);
+    setFocusMode(false);
     setVaultMetadata(metadata);
     setVaultHandle(handle);
     setView('vault_panel');
     setHeatmapKey(prev => prev + 1);
+  };
+
+  const handleSelectRecentVault = (vault: RecentVault) => {
+    if (!isTauri()) {
+      setView('vault_library');
+      return;
+    }
+    const handle = VaultService.openFolderByPath(vault.folderPath);
+    VaultService.rescanVault(handle)
+      .then((metadata) => handleVaultSelected(metadata, handle))
+      .catch((error) => console.error('Failed to open vault:', error));
+  };
+
+  const handleOpenDefaultVault = () => {
+    VaultService.openOrCreateDefaultVault()
+      .then(({ metadata, handle }) => handleVaultSelected(metadata, handle))
+      .catch((error) => {
+        console.error('Failed to open default vault:', error);
+        setOnboardingError(error instanceof Error ? error.message : 'Failed to create default vault.');
+      });
   };
 
   const handleUpdateVaultMetadata = (updatedMetadata: VaultMetadata) => {
@@ -119,6 +147,7 @@ const App: React.FC = () => {
     setPracticeSet(null);
     setMediaUrl(null);
     setVaultItem(null);
+    setFocusMode(false);
     setView('vault_panel');
     setHeatmapKey(prev => prev + 1);
   };
@@ -145,33 +174,12 @@ const App: React.FC = () => {
     setVaultMetadata(null);
     setVaultItem(null);
     setVaultHandle(null);
+    setFocusMode(false);
     setSession(null);
     setPendingCount(0);
     autoOpenedRef.current = false;
     setView(getInitialView());
   }, [revokeMediaUrl]);
-
-  const getHeaderText = () => {
-    switch (view) {
-      case 'onboarding':
-        return {
-          title: 'HODOI Dictation',
-          subtitle: 'Create or open a local practice vault to get started.'
-        };
-      case 'vault_library':
-        return {
-          title: 'Your Practice Vaults',
-          subtitle: 'Select a vault to continue practicing, or create a new one.'
-        };
-      case 'vault_selector':
-        return {
-          title: 'Create New Vault',
-          subtitle: 'Select a folder to use as your practice vault.'
-        };
-      default:
-        return { title: 'HODOI Dictation', subtitle: '' };
-    }
-  };
 
   if (session === undefined) {
     return (
@@ -185,131 +193,146 @@ const App: React.FC = () => {
     return <HodoiGate onSignedIn={handleSignedIn} />;
   }
 
-  const headerText = getHeaderText();
-  const showGlobalHeader = view === 'onboarding' || view === 'vault_library' || view === 'vault_selector';
-  const showHeatmap = showGlobalHeader;
-  const hasRecentVaults = VaultService.getRecentVaults().length > 0;
+  const recentVaults = VaultService.getRecentVaults();
+  const hasRecentVaults = recentVaults.length > 0;
+  const canOpenDefaultVault = isTauri() && !recentVaults.some((vault) => {
+    const base = vault.folderPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+    return base === 'default_vault' || vault.displayName === 'Default Vault';
+  });
 
   return (
-    <div className="min-h-screen bg-brand-primary flex flex-col items-center p-4 sm:p-6 lg:p-8">
-      <HodoiAccountBar
-        session={session}
-        pendingCount={pendingCount}
-        onSynced={refreshPendingCount}
-        onSignOut={handleSignOut}
-      />
-
-      {showGlobalHeader && (
-        <header className="w-full max-w-7xl mb-4 text-center">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            {headerText.title}
-          </h1>
-          <p className="mt-1 text-sm text-brand-text-dim">
-            {headerText.subtitle}
-          </p>
-        </header>
-      )}
-
-      <main className="w-full max-w-7xl bg-brand-secondary/50 rounded-lg shadow-2xl border border-gray-700 p-6 sm:p-8">
-        {showHeatmap && (
-          <div className="mb-6">
-            <CatHeatmap key={heatmapKey} />
-          </div>
-        )}
-
-        {view === 'onboarding' && (
-          <div className="max-w-2xl mx-auto">
-            <div className="bg-brand-secondary p-6 rounded-lg shadow-lg text-center space-y-5">
-              <h2 className="text-xl font-bold text-white">Start with a Vault</h2>
+    <AppShell
+      session={session}
+      pendingCount={pendingCount}
+      onSynced={refreshPendingCount}
+      onSignOut={handleSignOut}
+      vaults={recentVaults}
+      activeMetadata={vaultMetadata}
+      onSelectVault={handleSelectRecentVault}
+      onOpenFolder={() => {
+        setOnboardingError(null);
+        setView('vault_selector');
+        setHeatmapKey(prev => prev + 1);
+      }}
+      onOpenDefaultVault={handleOpenDefaultVault}
+      canOpenDefaultVault={canOpenDefaultVault}
+      focusMode={focusMode}
+      onToggleFocusMode={() => setFocusMode(prev => !prev)}
+    >
+      {view === 'onboarding' && (
+        <div className="min-h-full flex items-center justify-center py-8">
+          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-brand-secondary/70 p-8 text-center space-y-6 shadow-2xl">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-brand-accent/15 border border-brand-accent/30 flex items-center justify-center text-brand-accent font-black text-xl">
+              H
+            </div>
+            <div className="space-y-2">
+              <h1 className="text-2xl font-bold text-white tracking-tight">Start with a Vault</h1>
               <p className="text-brand-text-dim text-sm">
                 Vaults are local folders that hold your audio/subtitle pairs and progress. Create the default vault, or open any existing folder.
               </p>
-              <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                {isTauri() && (
-                  <button
-                    onClick={handleCreateDefaultVault}
-                    disabled={onboardingBusy}
-                    className="px-6 py-3 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent disabled:opacity-60 transition-all"
-                  >
-                    {onboardingBusy ? 'Creating...' : 'Create Default Vault (default_vault)'}
-                  </button>
-                )}
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              {isTauri() && (
                 <button
-                  onClick={() => setView('vault_selector')}
-                  className="px-6 py-3 bg-green-600 hover:bg-green-500 text-white font-bold rounded-md transition-colors"
+                  onClick={handleCreateDefaultVault}
+                  disabled={onboardingBusy}
+                  className="px-6 py-3 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 disabled:opacity-60 transition-colors"
                 >
-                  Open Existing Folder as Vault
+                  {onboardingBusy ? 'Creating...' : 'Create Default Vault (default_vault)'}
                 </button>
-              </div>
-              {onboardingError && (
-                <p className="text-sm text-red-400">{onboardingError}</p>
               )}
+              <button
+                onClick={() => setView('vault_selector')}
+                className="px-6 py-3 bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-white font-bold rounded-lg transition-colors"
+              >
+                Open Existing Folder
+              </button>
+            </div>
+            {onboardingError && (
+              <p className="text-sm text-brand-error">{onboardingError}</p>
+            )}
+            <div className="flex flex-wrap justify-center gap-2 pt-2">
+              {['Local Vaults', 'YouTube Import', 'Synced Video'].map((feature) => (
+                <span
+                  key={feature}
+                  className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs text-brand-text-dim"
+                >
+                  {feature}
+                </span>
+              ))}
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {view === 'vault_library' && (
+      {view === 'vault_library' && (
+        <div className="space-y-6">
+          <header>
+            <h1 className="text-2xl font-bold text-white tracking-tight">Your Practice Vaults</h1>
+            <p className="mt-1 text-sm text-brand-text-dim">Select a vault to continue practicing, or create a new one.</p>
+          </header>
+          <CatHeatmap key={heatmapKey} />
           <VaultLibrary
             onVaultSelected={handleVaultSelected}
             onCreateNewVault={() => setView('vault_selector')}
           />
-        )}
-
-        {view === 'vault_selector' && (
-          <VaultSelector onVaultSelected={handleVaultSelected} />
-        )}
-
-        {view === 'vault_panel' && vaultMetadata && vaultHandle && (
-          <VaultPanel
-            metadata={vaultMetadata}
-            vaultHandle={vaultHandle}
-            onStartPractice={handleVaultPractice}
-            onBackToVaultSelector={() => {
-              setView('vault_library');
-              setHeatmapKey(prev => prev + 1);
-            }}
-            onUpdateMetadata={handleUpdateVaultMetadata}
-          />
-        )}
-
-        {view === 'vault_panel' && (!vaultMetadata || !vaultHandle) && (
-          <div className="text-center text-brand-text-dim py-12">Opening vault...</div>
-        )}
-
-        {view === 'vault_practice' && practiceSet && mediaUrl && vaultMetadata && vaultItem && vaultHandle && (
-          <VaultPracticeView
-            practiceSet={practiceSet}
-            mediaUrl={mediaUrl}
-            youtubeUrl={youtubeUrl}
-            vaultMetadata={vaultMetadata}
-            vaultItem={vaultItem}
-            vaultHandle={vaultHandle}
-            session={session}
-            onActivityQueued={refreshPendingCount}
-            onReset={resetToVaultPanel}
-            onUpdateVaultMetadata={handleUpdateVaultMetadata}
-          />
-        )}
-      </main>
+        </div>
+      )}
 
       {view === 'vault_selector' && (
-        <div className="w-full max-w-7xl mt-6 text-center">
+        <div className="space-y-6">
+          <header>
+            <h1 className="text-2xl font-bold text-white tracking-tight">Create New Vault</h1>
+            <p className="mt-1 text-sm text-brand-text-dim">Select a folder to use as your practice vault.</p>
+          </header>
+          <VaultSelector onVaultSelected={handleVaultSelected} />
           <button
             onClick={() => {
               setView(hasRecentVaults ? 'vault_library' : 'onboarding');
               setHeatmapKey(prev => prev + 1);
             }}
-            className="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded-md font-semibold transition-colors text-sm text-white"
+            className="px-4 py-2 bg-brand-elevated border border-white/10 hover:border-white/20 rounded-lg font-semibold transition-colors text-sm text-white"
           >
             ← Back
           </button>
         </div>
       )}
 
-      <footer className="w-full max-w-7xl mt-8 text-center text-brand-text-dim text-sm">
-        <p>Built for effective language practice. Create, listen, and master.</p>
-      </footer>
-    </div>
+      {view === 'vault_panel' && vaultMetadata && vaultHandle && (
+        <VaultPanel
+          metadata={vaultMetadata}
+          vaultHandle={vaultHandle}
+          onStartPractice={handleVaultPractice}
+          onBackToVaultSelector={() => {
+            setFocusMode(false);
+            setView('vault_library');
+            setHeatmapKey(prev => prev + 1);
+          }}
+          onUpdateMetadata={handleUpdateVaultMetadata}
+        />
+      )}
+
+      {view === 'vault_panel' && (!vaultMetadata || !vaultHandle) && (
+        <div className="text-center text-brand-text-dim py-12">Opening vault...</div>
+      )}
+
+      {view === 'vault_practice' && practiceSet && vaultMetadata && vaultItem && vaultHandle && (mediaUrl || vaultItem.youtube_video_id) && (
+        <VaultPracticeView
+          practiceSet={practiceSet}
+          mediaUrl={mediaUrl}
+          youtubeUrl={youtubeUrl}
+          vaultMetadata={vaultMetadata}
+          vaultItem={vaultItem}
+          vaultHandle={vaultHandle}
+          session={session}
+          onActivityQueued={refreshPendingCount}
+          onReset={resetToVaultPanel}
+          onUpdateVaultMetadata={handleUpdateVaultMetadata}
+          focusMode={focusMode}
+          onToggleFocusMode={() => setFocusMode(prev => !prev)}
+        />
+      )}
+    </AppShell>
   );
 };
 

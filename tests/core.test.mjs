@@ -201,6 +201,132 @@ test('WER and CER math is correct and exposed by VaultService', () => {
   assert.equal(VaultService.calculateCER('你好世界', '你好世'), calculateCER('你好世界', '你好世'));
 });
 
+test('VaultService.extractVideoIdFromItemId reads trailing 11-character video IDs', () => {
+  assert.equal(
+    VaultService.extractVideoIdFromItemId('the-psychology-of-gift-giving-6-minute-english_q_97OvHN0jQ'),
+    'q_97OvHN0jQ',
+  );
+  assert.equal(VaultService.extractVideoIdFromItemId('slug_dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(VaultService.extractVideoIdFromItemId('001'), undefined);
+  assert.equal(VaultService.extractVideoIdFromItemId('slug_short'), undefined);
+  assert.equal(VaultService.extractVideoIdFromItemId('slug_dQw4w9WgXcQextra'), undefined);
+});
+
+test('VaultService.attachYoutubeVideo preserves metadata and attaches or clears the video ID', () => {
+  const itemId = 'the-psychology-of-gift-giving-6-minute-english_q_97OvHN0jQ';
+  const progress = {
+    metric_type: 'WER',
+    latest: null,
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'none',
+  };
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    motivational_youtube_url: 'https://www.youtube.com/playlist?list=PL123',
+    items: [
+      {
+        id: itemId,
+        audio_file: `${itemId}.webm`,
+        subtitle_file: `${itemId}.srt`,
+        last_practiced: null,
+        status: 'pending',
+        progress,
+      },
+    ],
+  };
+
+  const attached = VaultService.attachYoutubeVideo(metadata, itemId, 'dQw4w9WgXcQ');
+  assert.equal(attached.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+  assert.equal(attached.items[0].id, itemId);
+  assert.equal(attached.items[0].audio_file, `${itemId}.webm`);
+  assert.deepEqual(attached.items[0].progress, progress);
+  assert.equal(attached.motivational_youtube_url, metadata.motivational_youtube_url);
+  assert.equal(attached.folder_path, metadata.folder_path);
+  assert.equal(attached.folder_display_name, metadata.folder_display_name);
+  assert.deepEqual(attached.completion_rules, metadata.completion_rules);
+  assert.equal(metadata.items[0].youtube_video_id, undefined);
+
+  const cleared = VaultService.attachYoutubeVideo(attached, itemId, undefined);
+  assert.equal(cleared.items[0].youtube_video_id, undefined);
+  assert.equal(cleared.items[0].id, itemId);
+  assert.equal(cleared.motivational_youtube_url, metadata.motivational_youtube_url);
+  assert.equal(attached.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+});
+
+test('VaultService.upsertYoutubeItem creates subtitle-only items and updates them without losing progress', () => {
+  const itemId = 'lesson_dQw4w9WgXcQ';
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [],
+  };
+
+  const created = VaultService.upsertYoutubeItem(metadata, {
+    id: itemId,
+    title: 'Original Title',
+    subtitle_file: `${itemId}.srt`,
+    youtube_video_id: 'dQw4w9WgXcQ',
+  });
+  assert.equal(created.items.length, 1);
+  assert.equal(created.items[0].id, itemId);
+  assert.equal(created.items[0].title, 'Original Title');
+  assert.equal(created.items[0].audio_file, null);
+  assert.equal(created.items[0].subtitle_file, `${itemId}.srt`);
+  assert.equal(created.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+  assert.equal(created.items[0].status, 'pending');
+  assert.equal(created.items[0].progress.latest, null);
+
+  const progress = {
+    metric_type: 'WER',
+    latest: {
+      timestamp: '2026-01-02T00:00:00.000Z',
+      accuracy_pct: 95,
+      wer: 0.05,
+      time_sec: 42,
+      wpm: 30,
+      hints_used: 0,
+    },
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'improving',
+  };
+  const practiced = {
+    ...created,
+    items: [
+      {
+        ...created.items[0],
+        last_practiced: '2026-01-02T00:00:00.000Z',
+        status: 'completed',
+        progress,
+      },
+    ],
+  };
+
+  const updated = VaultService.upsertYoutubeItem(practiced, {
+    id: itemId,
+    title: 'Updated Title',
+    subtitle_file: `${itemId}.srt`,
+    youtube_video_id: 'q_97OvHN0jQ',
+  });
+  assert.equal(updated.items.length, 1);
+  assert.equal(updated.items[0].title, 'Updated Title');
+  assert.equal(updated.items[0].youtube_video_id, 'q_97OvHN0jQ');
+  assert.equal(updated.items[0].audio_file, null);
+  assert.equal(updated.items[0].status, 'completed');
+  assert.equal(updated.items[0].last_practiced, '2026-01-02T00:00:00.000Z');
+  assert.deepEqual(updated.items[0].progress, progress);
+});
+
 test('hashActivityId returns a SHA-256 hex prefix and never the raw path', async () => {
   const raw = 'C:\\Users\\alice\\Vaults\\secret-lesson-42.mp3';
   const hashed = await hashActivityId(raw);

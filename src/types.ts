@@ -61,8 +61,10 @@ export interface VaultProgress {
 
 export interface VaultItem {
   id: string;
-  audio_file: string;
+  title?: string;
+  audio_file: string | null;
   subtitle_file: string;
+  youtube_video_id?: string;
   last_practiced: string | null;
   status: VaultItemStatus;
   progress: VaultProgress;
@@ -88,8 +90,9 @@ export interface VaultScanResult {
   srtFiles: string[];
   pairs: Array<{
     id: string;
-    audioFile: string;
+    audioFile: string | null;
     srtFile: string;
+    youtubeVideoId?: string;
   }>;
   hasExistingVault?: boolean;
 }

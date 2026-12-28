@@ -17,12 +17,8 @@ registerHooks({
   },
 });
 
-const { normalize, generateDiff } = await import('../src/services/diffService.ts');
-const {
-  parseSrt,
-  parseSrtToPracticeItems,
-  parseEnglishSrtToPracticeItems,
-} = await import('../src/services/srtParserService.ts');
+const { normalize, generateDiff, isIgnoredChar } = await import('../src/services/diffService.ts');
+const { parseSubtitles } = await import('../src/services/srtParserService.ts');
 const { calculateWER, calculateCER } = await import('../src/services/metrics.ts');
 const { VaultService } = await import('../src/services/vaultService.ts');
 const { CONSENT_VERSION, generatePkce } = await import('../src/services/hodoiAuth.ts');
@@ -54,6 +50,24 @@ test('diffService normalizes punctuation and whitespace', () => {
   assert.equal(normalize('Hello, World! 你好，世界！'), 'helloworld你好世界');
 });
 
+test('diffService ignores smart quotes, dashes, brackets, currency and CJK punctuation consistently', () => {
+  const sample = '“Hi”—(it\'s) [ok] £5$ €¥ 你好，世界！《书》「读」';
+  const normalized = normalize(sample);
+  assert.equal(normalized, 'hiitsok5你好世界书读');
+  const filtered = Array.from(sample)
+    .filter((char) => !isIgnoredChar(char))
+    .join('')
+    .toLowerCase();
+  assert.equal(normalized, filtered);
+
+  for (const ch of ['’', '‘', '“', '”', '-', '–', '—', '(', ')', '[', ']', '£', '$', '€', '¥', '。', '，', '！', '？', '；', '：', '、', '（', '）', '《', '》', '「', '」', ' ', '\n']) {
+    assert.equal(isIgnoredChar(ch), true, `expected ignored: ${ch}`);
+  }
+  for (const ch of ['a', '你', '5', 'Z']) {
+    assert.equal(isIgnoredChar(ch), false, `expected kept: ${ch}`);
+  }
+});
+
 test('diffService reports correct, extra, and missing segments', () => {
   assert.deepEqual(generateDiff('Hello, world!', 'hello world'), [
     { text: 'helloworld', status: 'correct' },
@@ -73,27 +87,31 @@ test('diffService reports correct, extra, and missing segments', () => {
   }
 });
 
-test('srtParserService parses SRT cues with timestamps and pinyin', () => {
-  const cues = parseSrt(`1
-00:00:01,577 --> 00:00:02,277
-第一课
-Dì yī kè
+test('parseSubtitles parses BBC English SRT with and without Vietnamese translation', () => {
+  const { items, language } = parseSubtitles(`1
+00:00:07,867 --> 00:00:11,633
+Hello, this is 6 Minute English
+from BBC Learning English.
 
 2
-00:00:02,887 --> 00:00:05,407
-周末你有什么打算？
-Zhōumò nǐ yǒu shénme dǎsuàn?`);
-  assert.equal(cues.length, 2);
-  assert.equal(cues[0].id, 1);
-  assert.equal(cues[0].text, '第一课');
-  assert.equal(cues[0].pinyin, 'Dì yī kè');
-  assert.ok(Math.abs(cues[0].startTime - 1.577) < 0.0001);
-  assert.ok(Math.abs(cues[0].endTime - 2.277) < 0.0001);
-  assert.equal(cues[1].text, '周末你有什么打算？');
+00:00:12,000 --> 00:00:14,000
+I've been meaning to ask you for some advice about restaurants.
+Tôi định hỏi ý kiến cậu về mấy quán ăn.`);
+  assert.equal(language, 'english');
+  assert.equal(items.length, 2);
+  assert.equal(items[0].id, 'cue-1');
+  assert.ok(Math.abs(items[0].startTime - 7.867) < 0.0001);
+  assert.ok(Math.abs(items[0].endTime - 11.633) < 0.0001);
+  assert.equal(items[0].text, 'Hello, this is 6 Minute English from BBC Learning English.');
+  assert.equal(items[0].reading, undefined);
+  assert.equal(items[0].translation, undefined);
+  assert.equal(items[1].id, 'cue-2');
+  assert.equal(items[1].text, "I've been meaning to ask you for some advice about restaurants.");
+  assert.equal(items[1].translation, 'Tôi định hỏi ý kiến cậu về mấy quán ăn.');
 });
 
-test('srtParserService parses Chinese 4-line practice blocks', () => {
-  const items = parseSrtToPracticeItems(`00:01,577 --> 00:02,277
+test('parseSubtitles parses legacy 4-line Chinese SRT with MM:SS,mmm timestamps', () => {
+  const { items, language } = parseSubtitles(`00:01,577 --> 00:02,277
 第一课
 Dì yī kè
 Bài 1
@@ -102,31 +120,76 @@ Bài 1
 周末你有什么打算？
 Zhōumò nǐ yǒu shénme dǎsuàn?
 Cuối tuần bạn có dự định gì?`);
+  assert.equal(language, 'chinese');
   assert.equal(items.length, 2);
-  assert.equal(items[0].hanzi, '第一课');
-  assert.equal(items[0].pinyin, 'Dì yī kè');
-  assert.equal(items[0].vietnamese, 'Bài 1');
-  assert.ok(Math.abs(items[0].timestamp - 1.577) < 0.0001);
+  assert.equal(items[0].id, 'cue-1');
+  assert.equal(items[0].text, '第一课');
+  assert.equal(items[0].reading, 'Dì yī kè');
+  assert.equal(items[0].translation, 'Bài 1');
+  assert.ok(Math.abs(items[0].startTime - 1.577) < 0.0001);
   assert.ok(Math.abs(items[0].endTime - 2.277) < 0.0001);
-  assert.equal(items[1].vietnamese, 'Cuối tuần bạn có dự định gì?');
-  assert.throws(() => parseSrtToPracticeItems('00:01,000 --> 00:02,000\nonly two lines'), /4 lines/);
+  assert.equal(items[1].text, '周末你有什么打算？');
+  assert.equal(items[1].reading, 'Zhōumò nǐ yǒu shénme dǎsuàn?');
+  assert.equal(items[1].translation, 'Cuối tuần bạn có dự định gì?');
 });
 
-test('srtParserService parses English SRT with optional Vietnamese translation', () => {
-  const items = parseEnglishSrtToPracticeItems(`1
-00:00:00,690 --> 00:00:04,770
-I've been meaning to ask you for some advice about restaurants.
-Tôi định hỏi ý kiến cậu về mấy quán ăn.
+test('parseSubtitles parses standard Chinese SRT blocks with HH:MM:SS,mmm timestamps', () => {
+  const { items, language } = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+你好
 
 2
-00:00:04,770 --> 00:00:07,000
-Hello, this is 6 Minute English
-from BBC Learning English.`);
+00:00:02,000 --> 00:00:03,000
+谢谢
+Nǐ hǎo
+
+3
+00:00:03,000 --> 00:00:04,000
+再见
+Tạm biệt`);
+  assert.equal(language, 'chinese');
+  assert.equal(items.length, 3);
+  assert.equal(items[0].text, '你好');
+  assert.equal(items[0].reading, undefined);
+  assert.equal(items[0].translation, undefined);
+  assert.equal(items[1].text, '谢谢');
+  assert.equal(items[1].reading, 'Nǐ hǎo');
+  assert.equal(items[1].translation, undefined);
+  assert.equal(items[2].text, '再见');
+  assert.equal(items[2].reading, undefined);
+  assert.equal(items[2].translation, 'Tạm biệt');
+});
+
+test('parseSubtitles parses WebVTT with BOM, header blocks, inline tags, entities and cue settings', () => {
+  const { items, language } = parseSubtitles(`\uFEFFWEBVTT
+Kind: captions
+Language: en
+
+NOTE comment
+ignored
+
+STYLE
+::cue { color: white }
+
+cue-id
+00:00:01.000 --> 00:00:03.500 align:start position:0%
+<v Speaker>Hello &amp; welcome</v>
+<00:00:02.000>to the show
+
+2
+00:00:04.000 --> 00:00:06.000
+It&#39;s &lt;great&gt;{\\an8} &quot;today&quot;&nbsp;now`);
+  assert.equal(language, 'english');
   assert.equal(items.length, 2);
-  assert.equal(items[0].english, "I've been meaning to ask you for some advice about restaurants.");
-  assert.equal(items[0].vietnamese, 'Tôi định hỏi ý kiến cậu về mấy quán ăn.');
-  assert.equal(items[1].english, 'Hello, this is 6 Minute English from BBC Learning English.');
-  assert.equal(items[1].vietnamese, '');
+  assert.equal(items[0].text, 'Hello & welcome to the show');
+  assert.ok(Math.abs(items[0].startTime - 1) < 0.0001);
+  assert.ok(Math.abs(items[0].endTime - 3.5) < 0.0001);
+  assert.equal(items[1].text, 'It\'s <great> "today" now');
+  assert.equal(items[1].id, 'cue-2');
+});
+
+test('parseSubtitles rejects files with no valid cues', () => {
+  assert.throws(() => parseSubtitles('WEBVTT\n\nNOTE only a note'), /No valid subtitle cues found/);
 });
 
 test('WER and CER math is correct and exposed by VaultService', () => {

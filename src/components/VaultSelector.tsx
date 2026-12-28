@@ -51,18 +51,8 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
         return; // User cancelled
       }
 
-      // Scan folder for audio/subtitle pairs
+      // Scan folder for audio/subtitle pairs (empty folders are valid vaults)
       const scanResult = await VaultService.scanFolder(vaultHandle);
-      
-      if (scanResult.pairs.length === 0) {
-        setScanStatus({
-          isScanning: false,
-          error: 'No matching audio/subtitle pairs found in the selected folder. Make sure you have .mp3 and .srt files with matching names.',
-          scanResult,
-          vaultHandle
-        });
-        return;
-      }
 
       setScanStatus({
         isScanning: false,
@@ -266,10 +256,9 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <div className="text-center mb-8">
-        <h2 className="text-3xl font-bold text-white mb-4">Select Your Practice Vault</h2>
-        <p className="text-brand-text-dim text-lg">
-          Choose a folder containing audio (.mp3) and subtitle (.srt) files with matching names.
+      <div className="text-center mb-6">
+        <p className="text-brand-text-dim text-sm">
+          Choose any folder. Folders with matching audio/subtitle pairs work immediately, and empty folders can be filled by importing YouTube videos or adding files later.
         </p>
       </div>
 
@@ -327,7 +316,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
         <div className="space-y-3 text-brand-text-dim">
           <div className="flex items-start gap-3">
             <div className="w-6 h-6 bg-brand-accent text-brand-primary rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">1</div>
-            <p>Select a folder containing audio files (.mp3, .wav, .m4a, .aac, .ogg) and subtitle files (.srt)</p>
+            <p>Select any folder (empty folders are supported). Matching audio files (.mp3, .m4a, .wav, .aac, .ogg, .webm, .opus) and subtitle files (.srt) are detected automatically</p>
           </div>
           <div className="flex items-start gap-3">
             <div className="w-6 h-6 bg-brand-accent text-brand-primary rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">2</div>

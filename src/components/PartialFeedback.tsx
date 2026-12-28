@@ -1,16 +1,10 @@
-
 import React from 'react';
-
-import { normalize } from '../services/diffService';
+import { isIgnoredChar, normalize } from '../services/diffService';
 
 interface PartialFeedbackProps {
   correct: string;
   userInput: string;
 }
-
-const isPunctuation = (char: string) => /[.,!?;:"'""''。，！？；：\s£$€¥]/.test(char);
-// const normalize = (str: string): string => str.replace(/[.,!?;:"'""''。，！？；：\s]/g, '').toLowerCase();
-
 
 const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput }) => {
   const normCorrect = normalize(correct);
@@ -49,17 +43,17 @@ const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput })
 
   // Step 3: Build the feedback display based on LCS indices
   const feedback: { text: string; status: 'correct' | 'placeholder' | 'punctuation' }[] = [];
-  let nonPunctuationIndex = 0;
+  let normalizedIndex = 0;
   for (const char of correct) {
-    if (isPunctuation(char)) {
+    if (isIgnoredChar(char)) {
       feedback.push({ text: char, status: 'punctuation' });
     } else {
-      if (correctLcsIndices.has(nonPunctuationIndex)) {
+      if (correctLcsIndices.has(normalizedIndex)) {
         feedback.push({ text: char, status: 'correct' });
       } else {
         feedback.push({ text: '•', status: 'placeholder' });
       }
-      nonPunctuationIndex++;
+      normalizedIndex++;
     }
   }
 

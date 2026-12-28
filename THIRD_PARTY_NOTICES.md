@@ -39,7 +39,18 @@ texts are available in each package distribution and at the upstream repositorie
 | `tauri-plugin-oauth` | MIT OR Apache-2.0 | Localhost OAuth loopback server |
 | `serde` | MIT OR Apache-2.0 | Serialization |
 | `serde_json` | MIT OR Apache-2.0 | JSON serialization |
-| `url` | MIT OR Apache-2.0 | OAuth callback URL parsing |
+| `url` | MIT OR Apache-2.0 | OAuth and YouTube URL parsing |
+| `reqwest` | MIT OR Apache-2.0 | On-demand download of yt-dlp and checksums (rustls-tls) |
+| `sha2` | MIT OR Apache-2.0 | SHA-256 verification of downloaded yt-dlp binary |
+| `hex` | MIT OR Apache-2.0 | Lowercase hex encoding for SHA-256 digests |
+| `tokio` | MIT OR Apache-2.0 | Async process and filesystem operations for YouTube import |
+
+## External tools
+
+| Tool | License | Purpose |
+| --- | --- | --- |
+| `yt-dlp` | Unlicense | Downloaded on demand from the official release page, verified against SHA-256 checksums before use, to import single YouTube videos (audio + subtitles) into a vault |
+| `quickjs-ng` | MIT | Downloaded on demand from the pinned official release (`v0.19.0`), verified against its pinned SHA-256 checksum, as a lightweight JavaScript runtime for `yt-dlp` when Deno/Node 22+ is not installed |
 
 Transitive dependencies retain their own licenses as declared in their package metadata. No
 GPL/AGPL/SSPL dependencies are direct dependencies of this project.

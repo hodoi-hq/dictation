@@ -2,19 +2,17 @@ export type DictationLanguage = 'chinese' | 'english';
 
 export interface PracticeItem {
   id: string;
-  vietnamese: string;
-  hanzi: string;
-  pinyin: string;
-  timestamp: number; // in seconds
-  endTime?: number; // in seconds
-  // For English dictation
-  english?: string;
+  startTime: number; // seconds
+  endTime: number; // seconds
+  text: string; // canonical dictation target (English OR Chinese Hanzi)
+  reading?: string; // optional Pinyin (Chinese)
+  translation?: string; // optional Vietnamese translation
 }
 
 export interface PracticeSet {
   name: string;
   items: PracticeItem[];
-  language?: DictationLanguage; // Language for dictation
+  language: DictationLanguage;
 }
 
 export const DiffStatus = {
@@ -30,8 +28,6 @@ export interface DiffSegment {
   text: string;
   status: DiffStatus;
 }
-
-export type PracticeSubMode = 'dictation' | 'chill';
 
 // Vault system types
 export interface VaultProgressMetrics {

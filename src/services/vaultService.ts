@@ -1,7 +1,7 @@
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { join } from '@tauri-apps/api/path';
 import { open } from '@tauri-apps/plugin-dialog';
-import { readDir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { readDir, readFile, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import type {
   VaultMetadata,
   VaultItem,
@@ -13,7 +13,7 @@ import type {
   DictationLanguage,
   PracticeItem
 } from '../types';
-import { parseSrtToPracticeItems, parseEnglishSrtToPracticeItems, parseSrt } from './srtParserService';
+import { parseSubtitles } from './srtParserService';
 import { isTauri } from './runtime';
 import { calculateWER, calculateCER } from './metrics';
 
@@ -36,6 +36,21 @@ declare global {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   }
 }
+
+const audioMimeType = (filename: string): string => {
+  const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
+  switch (ext) {
+    case '.mp3': return 'audio/mpeg';
+    case '.m4a': return 'audio/mp4';
+    case '.mp4': return 'audio/mp4';
+    case '.wav': return 'audio/wav';
+    case '.aac': return 'audio/aac';
+    case '.ogg': return 'audio/ogg';
+    case '.opus': return 'audio/opus';
+    case '.webm': return 'audio/webm';
+    default: return 'application/octet-stream';
+  }
+};
 
 const folderNameFromPath = (path: string): string => {
   const trimmed = path.replace(/[\\/]+$/, '');
@@ -86,6 +101,42 @@ export class VaultService {
     return { kind: 'tauri', path, name: folderNameFromPath(path) };
   }
 
+  /**
+   * Create or reopen the managed default vault (Tauri desktop only)
+   */
+  static async openOrCreateDefaultVault(): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
+    if (!isTauri()) {
+      throw new Error('The default vault is only available in the desktop app.');
+    }
+
+    const path = await invoke<string>('ensure_default_vault');
+    const handle = this.openFolderByPath(path);
+    const scanResult = await this.scanFolder(handle);
+    const metadata = await this.loadOrCreateVaultMetadata(handle, scanResult);
+    if (!scanResult.hasExistingVault) {
+      metadata.folder_display_name = 'Default Vault';
+    }
+    await this.saveVaultMetadata(handle, metadata);
+    this.addToRecentVaults(metadata);
+    return { metadata, handle };
+  }
+
+  /**
+   * Rescan a vault folder and refresh meta_vault.json while preserving progress
+   */
+  static async rescanVault(handle: VaultHandle, existingMetadata?: VaultMetadata): Promise<VaultMetadata> {
+    const scanResult = await this.scanFolder(handle);
+    const metadata = existingMetadata
+      ? this.updateVaultMetadata(
+          { ...existingMetadata, folder_path: this.folderPath(handle) },
+          scanResult
+        )
+      : await this.loadOrCreateVaultMetadata(handle, scanResult);
+    await this.saveVaultMetadata(handle, metadata);
+    this.addToRecentVaults(metadata);
+    return metadata;
+  }
+
   private static folderPath(handle: VaultHandle): string {
     return handle.kind === 'tauri' ? handle.path : handle.name;
   }
@@ -118,7 +169,7 @@ export class VaultService {
   static async scanFolder(handle: VaultHandle): Promise<VaultScanResult & { hasExistingVault: boolean }> {
     const audioFiles: string[] = [];
     const srtFiles: string[] = [];
-    const audioExtensions = ['.mp3', '.wav', '.m4a', '.aac', '.ogg'];
+    const audioExtensions = ['.mp3', '.m4a', '.mp4', '.wav', '.aac', '.ogg', '.webm', '.opus'];
     const srtExtension = '.srt';
     let hasExistingVault = false;
 
@@ -282,8 +333,17 @@ export class VaultService {
       }
     }
 
-    const currentIds = new Set(scanResult.pairs.map(pair => pair.id));
-    const filteredItems = existingMetadata.items.filter(item => currentIds.has(item.id));
+    const pairById = new Map(scanResult.pairs.map(pair => [pair.id, pair]));
+    const filteredItems = existingMetadata.items
+      .filter(item => pairById.has(item.id))
+      .map(item => {
+        const pair = pairById.get(item.id)!;
+        return {
+          ...item,
+          audio_file: pair.audioFile,
+          subtitle_file: pair.srtFile
+        };
+      });
 
     return {
       ...existingMetadata,
@@ -380,7 +440,8 @@ export class VaultService {
   static updateItemProgress(
     metadata: VaultMetadata,
     itemId: string,
-    metrics: VaultProgressMetrics
+    metrics: VaultProgressMetrics,
+    language?: DictationLanguage
   ): VaultMetadata {
     const itemIndex = metadata.items.findIndex(item => item.id === itemId);
     if (itemIndex === -1) {
@@ -414,6 +475,7 @@ export class VaultService {
       status,
       progress: {
         ...item.progress,
+        metric_type: language ? (language === 'english' ? 'WER' : 'CER') : item.progress.metric_type,
         latest: metrics,
         previous: previousMetrics,
         delta_vs_previous: deltaVsPrevious,
@@ -460,7 +522,9 @@ export class VaultService {
   static async getFileUrl(handle: VaultHandle, filename: string): Promise<string> {
     try {
       if (handle.kind === 'tauri') {
-        return convertFileSrc(await join(handle.path, filename));
+        const bytes = await readFile(await join(handle.path, filename));
+        const blob = new Blob([bytes], { type: audioMimeType(filename) });
+        return URL.createObjectURL(blob);
       }
       const dir = handle.handle as unknown as BrowserDirHandle;
       const fileHandle = await dir.getFileHandle(filename);
@@ -476,26 +540,7 @@ export class VaultService {
    * Detect language from SRT content
    */
   static detectLanguageFromSrt(content: string): DictationLanguage {
-    try {
-      const cues = parseSrt(content);
-      if (cues.length === 0) return 'chinese';
-
-      const samplesToCheck = Math.min(5, cues.length);
-      let chineseCharCount = 0;
-
-      for (let i = 0; i < samplesToCheck; i++) {
-        const text = cues[i].text;
-        const chineseChars = text.match(/[\u4e00-\u9fa5]/g);
-        if (chineseChars) {
-          chineseCharCount += chineseChars.length;
-        }
-      }
-
-      return chineseCharCount > 0 ? 'chinese' : 'english';
-    } catch (error) {
-      console.error('Error detecting language:', error);
-      return 'chinese';
-    }
+    return parseSubtitles(content).language;
   }
 
   /**
@@ -507,15 +552,7 @@ export class VaultService {
   ): Promise<{ items: PracticeItem[], language: DictationLanguage }> {
     try {
       const content = await this.readTextFile(handle, filename);
-      const language = this.detectLanguageFromSrt(content);
-
-      let items: PracticeItem[];
-      if (language === 'english') {
-        items = parseEnglishSrtToPracticeItems(content);
-      } else {
-        items = parseSrtToPracticeItems(content);
-      }
-
+      const { items, language } = parseSubtitles(content);
       return { items, language };
     } catch (error) {
       console.error(`Error parsing SRT file ${filename}:`, error);

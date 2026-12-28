@@ -4,6 +4,8 @@ use tauri::{Emitter, Window};
 use tauri_plugin_oauth::OauthConfig;
 use url::Url;
 
+mod youtube;
+
 const OAUTH_RESPONSE_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>
@@ -48,7 +50,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_oauth::init())
-        .invoke_handler(tauri::generate_handler![start_oauth_loopback])
+        .invoke_handler(tauri::generate_handler![
+            start_oauth_loopback,
+            youtube::ensure_default_vault,
+            youtube::yt_dlp_status,
+            youtube::ensure_yt_dlp,
+            youtube::import_youtube_to_vault,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running HODOI Dictation");
 }

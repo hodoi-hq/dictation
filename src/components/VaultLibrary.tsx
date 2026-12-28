@@ -46,11 +46,6 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({ onVaultSelected, onCreateNe
       if (isTauri()) {
         const vaultHandle = VaultService.openFolderByPath(vault.folderPath);
         const scanResult = await VaultService.scanFolder(vaultHandle);
-        if (scanResult.pairs.length === 0) {
-          setError(`No audio/subtitle pairs found in vault folder: "${vault.displayName}"`);
-          return;
-        }
-
         const updatedMetadata = await VaultService.loadOrCreateVaultMetadata(vaultHandle, scanResult);
         updatedMetadata.folder_path = vaultHandle.path;
         if (!updatedMetadata.folder_display_name || updatedMetadata.folder_display_name === vault.folderPath) {
@@ -91,16 +86,6 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({ onVaultSelected, onCreateNe
         // Verify this is likely the correct folder by checking for vault metadata or similar structure
         const scanResult = await VaultService.scanFolder(vaultHandle);
         
-        // If we found the same number of pairs or similar structure, assume it's the right folder
-        const expectedPairs = cachedMetadata.items.length;
-        const foundPairs = scanResult.pairs.length;
-        
-        if (foundPairs === 0) {
-          setError(`No audio/subtitle pairs found in the selected folder. Please make sure you selected the correct vault folder: "${vault.displayName}"`);
-          setLoadingVault(null);
-          return;
-        }
-
         // Update metadata with any new items found
         const updatedMetadata = await VaultService.loadOrCreateVaultMetadata(vaultHandle, scanResult);
         
@@ -121,6 +106,21 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({ onVaultSelected, onCreateNe
     } catch (error) {
       console.error('Error opening vault:', error);
       setError(error instanceof Error ? error.message : 'Failed to open vault');
+    } finally {
+      setLoadingVault(null);
+    }
+  }, [onVaultSelected]);
+
+  const handleOpenDefaultVault = useCallback(async () => {
+    if (!isTauri()) return;
+    try {
+      setLoadingVault('__default__');
+      setError(null);
+      const { metadata, handle } = await VaultService.openOrCreateDefaultVault();
+      onVaultSelected(metadata, handle);
+    } catch (error) {
+      console.error('Error opening default vault:', error);
+      setError(error instanceof Error ? error.message : 'Failed to open default vault');
     } finally {
       setLoadingVault(null);
     }
@@ -159,11 +159,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({ onVaultSelected, onCreateNe
 
   return (
     <div className="max-w-4xl mx-auto">
-      <div className="text-center mb-8">
-        <h2 className="text-3xl font-bold text-white mb-4">Your Practice Vaults</h2>
-        <p className="text-brand-text-dim text-lg mb-3">
-          Select a vault to continue practicing, or create a new one.
-        </p>
+      <div className="text-center mb-6">
         {isTauri() ? (
           <div className="bg-blue-900/30 border border-blue-500/50 rounded-lg p-4 text-sm text-blue-200">
             <p>
@@ -198,21 +194,43 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({ onVaultSelected, onCreateNe
       <div className="space-y-6">
         {/* Create New Vault Button */}
         <div className="bg-brand-secondary p-6 rounded-lg shadow-lg border-2 border-dashed border-brand-accent/30 hover:border-brand-accent/60 transition-all">
-          <button
-            onClick={onCreateNewVault}
-            className="w-full flex items-center justify-center gap-4 p-4 text-brand-accent hover:text-white transition-colors group"
-          >
-            <div className="w-16 h-16 bg-brand-accent/20 group-hover:bg-brand-accent/30 rounded-full flex items-center justify-center transition-colors">
-              <PlusIcon className="w-8 h-8" />
-            </div>
-            <div className="text-left">
-              <h3 className="text-xl font-semibold">Create New Vault</h3>
-              <p className="text-brand-text-dim text-sm mt-1">
-                Select a folder with audio and subtitle files
-              </p>
-            </div>
-            <ArrowRightIcon className="w-6 h-6 opacity-50 group-hover:opacity-100 transition-opacity" />
-          </button>
+          <div className="flex flex-col md:flex-row gap-4">
+            <button
+              onClick={onCreateNewVault}
+              className="flex-1 flex items-center justify-center gap-4 p-4 text-brand-accent hover:text-white transition-colors group"
+            >
+              <div className="w-16 h-16 bg-brand-accent/20 group-hover:bg-brand-accent/30 rounded-full flex items-center justify-center transition-colors">
+                <PlusIcon className="w-8 h-8" />
+              </div>
+              <div className="text-left">
+                <h3 className="text-xl font-semibold">Create New Vault</h3>
+                <p className="text-brand-text-dim text-sm mt-1">
+                  Select any folder to open as a vault
+                </p>
+              </div>
+              <ArrowRightIcon className="w-6 h-6 opacity-50 group-hover:opacity-100 transition-opacity" />
+            </button>
+            {isTauri() && (
+              <button
+                onClick={handleOpenDefaultVault}
+                disabled={loadingVault === '__default__'}
+                className="flex-1 flex items-center justify-center gap-4 p-4 text-green-400 hover:text-white transition-colors group disabled:opacity-60"
+              >
+                <div className="w-16 h-16 bg-green-500/20 group-hover:bg-green-500/30 rounded-full flex items-center justify-center transition-colors">
+                  <FolderOpenIcon className="w-8 h-8" />
+                </div>
+                <div className="text-left">
+                  <h3 className="text-xl font-semibold">
+                    {loadingVault === '__default__' ? 'Opening...' : 'Open Default Vault'}
+                  </h3>
+                  <p className="text-brand-text-dim text-sm mt-1">
+                    default_vault in app data
+                  </p>
+                </div>
+                <ArrowRightIcon className="w-6 h-6 opacity-50 group-hover:opacity-100 transition-opacity" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Recent Vaults */}
@@ -318,7 +336,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({ onVaultSelected, onCreateNe
             <FolderOpenIcon className="w-16 h-16 mx-auto mb-4 opacity-50" />
             <h3 className="text-lg font-semibold text-white mb-2">No Vaults Yet</h3>
             <p className="text-sm">
-              Create your first vault by selecting a folder with audio and subtitle files.
+              Create your first vault by selecting a folder. Empty folders are supported — you can import YouTube videos or add audio/subtitle pairs later.
             </p>
           </div>
         )}

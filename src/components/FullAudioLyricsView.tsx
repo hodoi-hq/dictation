@@ -51,7 +51,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
   // Find the current active line based on playback time
   const activeIndex = useMemo(() => {
     for (let i = items.length - 1; i >= 0; i--) {
-      if (currentTime >= items[i].timestamp) {
+      if (currentTime >= items[i].startTime) {
         return i;
       }
     }
@@ -127,7 +127,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               <div
                 key={item.id}
                 ref={isActive ? activeLineRef : null}
-                onClick={() => handleLineClick(item.timestamp)}
+                onClick={() => handleLineClick(item.startTime)}
                 className={`
                   py-4 px-4 -mx-4 rounded-xl cursor-pointer
                   transition-all duration-500 ease-out
@@ -150,7 +150,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                     : 'text-xl md:text-2xl text-brand-text'
                   }
                 `}>
-                  {isEnglishMode ? item.english : item.hanzi}
+                  {item.text}
                 </p>
                 
                 {/* Translation/Vietnamese - shows on hover or when active */}
@@ -161,13 +161,13 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                     : 'text-sm text-brand-text-dim opacity-0 group-hover:opacity-70'
                   }
                 `}>
-                  {isEnglishMode ? item.vietnamese : item.vietnamese}
+                  {item.translation || ''}
                 </p>
                 
                 {/* Pinyin for Chinese mode - shows on active */}
-                {!isEnglishMode && item.pinyin && isActive && (
+                {!isEnglishMode && item.reading && isActive && (
                   <p className="text-center mt-1 text-sm text-brand-text-dim/70 font-mono animate-fade-in">
-                    {item.pinyin}
+                    {item.reading}
                   </p>
                 )}
                 
@@ -177,7 +177,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   transition-opacity duration-300
                   ${isActive ? 'text-brand-accent/60' : 'text-brand-text-dim/40 opacity-0 group-hover:opacity-100'}
                 `}>
-                  {formatTime(item.timestamp)}
+                  {formatTime(item.startTime)}
                 </p>
               </div>
             );

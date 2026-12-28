@@ -1,13 +1,15 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { VaultMetadata, VaultItem, VaultItemStatus, PracticeSet } from '../types';
 import { VaultService, type VaultHandle } from '../services/vaultService';
-import { validateYouTubeUrl, getYouTubeThumbnail } from '../services/youtubeService';
-import { 
-  CheckCircleIcon, 
-  ClockIcon, 
-  PlayIcon, 
+import { validateYouTubeUrl } from '../services/youtubeService';
+import { isTauri } from '../services/runtime';
+import YoutubeImportModal from './YoutubeImportModal';
+import type { YoutubeImportResult } from '../services/youtubeImportService';
+import {
+  CheckCircleIcon,
+  ClockIcon,
+  PlayIcon,
   PencilIcon,
-  ArrowLeftIcon,
   ChartBarIcon,
   TrendingUpIcon,
   TrendingDownIcon,
@@ -15,7 +17,9 @@ import {
   ExclamationTriangleIcon,
   SpinnerIcon,
   LinkIcon,
-  XMarkIcon
+  XMarkIcon,
+  PlusIcon,
+  FolderOpenIcon
 } from './icons';
 
 interface VaultPanelProps {
@@ -35,13 +39,44 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 }) => {
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [displayName, setDisplayName] = useState(metadata.folder_display_name);
+
+  useEffect(() => {
+    setDisplayName(metadata.folder_display_name);
+    setEditingDisplayName(false);
+  }, [metadata.folder_path, metadata.folder_display_name]);
   const [loadingItem, setLoadingItem] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
-  
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  const [rescanLoading, setRescanLoading] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   // YouTube URL management state
   const [editingYouTube, setEditingYouTube] = useState<{type: 'default' | 'item', itemId?: string} | null>(null);
   const [tempYouTubeUrl, setTempYouTubeUrl] = useState('');
   const [youTubeValidation, setYouTubeValidation] = useState<{isValid: boolean, error?: string} | null>(null);
+
+  const canImportFromYouTube = isTauri() && vaultHandle.kind === 'tauri';
+
+  const handleRescan = useCallback(async () => {
+    setRescanLoading(true);
+    setActionError(null);
+    try {
+      const updatedMetadata = await VaultService.rescanVault(vaultHandle, metadata);
+      onUpdateMetadata(updatedMetadata);
+    } catch (error) {
+      console.error('Error rescanning vault:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to rescan vault folder');
+    } finally {
+      setRescanLoading(false);
+    }
+  }, [vaultHandle, metadata, onUpdateMetadata]);
+
+  const handleYoutubeImported = useCallback(async (result: YoutubeImportResult) => {
+    const updatedMetadata = await VaultService.rescanVault(vaultHandle, metadata);
+    onUpdateMetadata(updatedMetadata);
+    setHighlightedItemId(result.id);
+  }, [vaultHandle, metadata, onUpdateMetadata]);
 
   const handleSaveDisplayName = useCallback(() => {
     const updatedMetadata = {
@@ -98,7 +133,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     setTempYouTubeUrl(url);
     
     if (url.trim()) {
-      const validation = validateYouTubeUrl(url);
+      const validation = validateYouTubeUrl(url, { allowPlaylists: true });
       setYouTubeValidation(validation);
     } else {
       setYouTubeValidation(null);
@@ -191,16 +226,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   return (
     <div className="max-w-6xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <button
-          onClick={onBackToVaultSelector}
-          className="flex items-center gap-2 px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded-md font-semibold transition-colors text-sm"
-        >
-          <ArrowLeftIcon className="w-4 h-4" />
-          Back to Your Vaults
-        </button>
-        
-        <div className="text-center flex-1 mx-6">
+      <div className="flex items-center justify-between mb-4">
+        <div className="text-center flex-1">
           {editingDisplayName ? (
             <div className="flex items-center justify-center gap-2">
               <input
@@ -244,6 +271,38 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Action Bar */}
+      <div className="flex flex-wrap items-center justify-center gap-3 mb-4">
+        <button
+          onClick={() => setShowImportModal(true)}
+          disabled={!canImportFromYouTube}
+          title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
+          className="flex items-center gap-2 px-5 py-2.5 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent disabled:from-gray-600 disabled:to-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed transition-all"
+        >
+          <PlusIcon className="w-4 h-4" />
+          Import YouTube
+        </button>
+        <button
+          onClick={handleRescan}
+          disabled={rescanLoading}
+          className="flex items-center gap-2 px-4 py-2.5 bg-brand-secondary border border-gray-600 hover:border-brand-accent rounded-md font-semibold text-sm text-white disabled:opacity-60 transition-colors"
+        >
+          {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
+          {rescanLoading ? 'Rescanning...' : 'Rescan Folder'}
+        </button>
+        <button
+          onClick={onBackToVaultSelector}
+          className="px-4 py-2.5 bg-gray-600 hover:bg-gray-500 rounded-md font-semibold transition-colors text-sm text-white"
+        >
+          Switch Vault
+        </button>
+      </div>
+      {actionError && (
+        <div className="mb-4 p-3 bg-red-900/50 border border-red-500 rounded-md text-sm text-red-200">
+          {actionError}
+        </div>
+      )}
 
       {/* Statistics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -385,7 +444,35 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
       {/* Practice Items */}
       <div className="space-y-3">
-        {filteredItems.length === 0 ? (
+        {metadata.items.length === 0 ? (
+          <div className="text-center py-12 px-6 text-brand-text-dim bg-brand-secondary rounded-lg space-y-4">
+            <FolderOpenIcon className="w-12 h-12 mx-auto opacity-50" />
+            <div>
+              <p className="text-lg font-semibold text-white">This vault is empty</p>
+              <p className="text-sm mt-1">
+                Import a video from YouTube, or drop .mp3/.m4a audio files and matching .srt subtitles into the vault folder, then click Rescan Folder.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                onClick={() => setShowImportModal(true)}
+                disabled={!canImportFromYouTube}
+                title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
+                className="flex items-center gap-2 px-4 py-2 bg-brand-accent text-brand-primary font-bold rounded-md hover:bg-sky-400 disabled:bg-gray-600 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors"
+              >
+                <PlusIcon className="w-4 h-4" />
+                + Import YouTube
+              </button>
+              <button
+                onClick={handleRescan}
+                disabled={rescanLoading}
+                className="px-4 py-2 bg-brand-primary border border-gray-600 hover:border-brand-accent rounded-md font-semibold text-sm text-white disabled:opacity-60"
+              >
+                {rescanLoading ? 'Rescanning...' : 'Rescan Folder'}
+              </button>
+            </div>
+          </div>
+        ) : filteredItems.length === 0 ? (
           <div className="text-center py-12 text-brand-text-dim">
             <ChartBarIcon className="w-12 h-12 mx-auto mb-4 opacity-50" />
             <p>No items match the selected filter.</p>
@@ -394,7 +481,9 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           filteredItems.map((item) => (
             <div
               key={item.id}
-              className="bg-brand-secondary rounded-lg p-4 hover:bg-brand-secondary/80 transition-colors"
+              className={`bg-brand-secondary rounded-lg p-4 transition-colors ${
+                highlightedItemId === item.id ? 'ring-2 ring-brand-accent shadow-lg' : 'hover:bg-brand-secondary/80'
+              }`}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4 flex-1">
@@ -527,6 +616,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           <strong>{metadata.completion_rules.accuracy_pct_threshold}% accuracy</strong> in your latest attempt.
         </p>
       </div>
+
+      {showImportModal && vaultHandle.kind === 'tauri' && (
+        <YoutubeImportModal
+          vaultDir={vaultHandle.path}
+          onClose={() => setShowImportModal(false)}
+          onImported={handleYoutubeImported}
+        />
+      )}
     </div>
   );
 };

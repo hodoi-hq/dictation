@@ -1,35 +1,39 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import type { PracticeSet, PracticeSubMode, VaultMetadata, VaultItem } from './types';
-import AuthorView from './components/AuthorView';
-import PracticeView from './components/PracticeView';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { PracticeSet, VaultMetadata, VaultItem } from './types';
 import VaultSelector from './components/VaultSelector';
 import VaultLibrary from './components/VaultLibrary';
 import VaultPanel from './components/VaultPanel';
 import VaultPracticeView from './components/VaultPracticeView';
 import CatHeatmap from './components/CatHeatmap';
 import HodoiGate, { HodoiAccountBar } from './components/HodoiGate';
-import type { VaultHandle } from './services/vaultService';
+import { VaultService, type VaultHandle } from './services/vaultService';
 import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
+import { isTauri } from './services/runtime';
 
-type AppView = 'mode_selection' | 'setup' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'practice' | 'vault_practice';
-export type PracticeMode = 'audio' | 'video';
+type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice';
+
+const getInitialView = (): AppView => {
+  if (typeof window === 'undefined') return 'onboarding';
+  const hasRecentVaults = VaultService.getRecentVaults().length > 0;
+  if (!hasRecentVaults) return 'onboarding';
+  return isTauri() ? 'vault_panel' : 'vault_library';
+};
 
 const App: React.FC = () => {
-  const [view, setView] = useState<AppView>('mode_selection');
+  const [view, setView] = useState<AppView>(getInitialView);
   const [practiceSet, setPracticeSet] = useState<PracticeSet | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
-  const [practiceMode, setPracticeMode] = useState<PracticeMode>('audio');
-  const [practiceSubMode, setPracticeSubMode] = useState<PracticeSubMode>('dictation');
   const [youtubeUrl, setYoutubeUrl] = useState<string>('');
-  const [heatmapKey, setHeatmapKey] = useState(0); // Key to force heatmap refresh
+  const [heatmapKey, setHeatmapKey] = useState(0);
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const autoOpenedRef = useRef(false);
 
-  // Vault-related state
   const [vaultMetadata, setVaultMetadata] = useState<VaultMetadata | null>(null);
   const [vaultItem, setVaultItem] = useState<VaultItem | null>(null);
   const [vaultHandle, setVaultHandle] = useState<VaultHandle | null>(null);
 
-  // HODOI account and local activity sync queue
   const [session, setSession] = useState<HodoiSession | null | undefined>(undefined);
   const [pendingCount, setPendingCount] = useState(0);
 
@@ -64,25 +68,38 @@ const App: React.FC = () => {
     }
   }, [mediaUrl]);
 
-  const handleStartPractice = (set: PracticeSet, url: string, mode: PracticeMode, subMode: PracticeSubMode, ytUrl: string) => {
-    setPracticeSet(set);
-    setMediaUrl(url);
-    setPracticeMode(mode);
-    setPracticeSubMode(subMode);
-    setYoutubeUrl(ytUrl);
-    setView('practice');
-  };
+  useEffect(() => {
+    if (!session || autoOpenedRef.current) return;
+    autoOpenedRef.current = true;
+    const recentVaults = VaultService.getRecentVaults();
+    if (recentVaults.length === 0) {
+      setView('onboarding');
+      return;
+    }
+    if (!isTauri()) {
+      setView('vault_library');
+      return;
+    }
+
+    const handle = VaultService.openFolderByPath(recentVaults[0].folderPath);
+    VaultService.rescanVault(handle)
+      .then((metadata) => {
+        setVaultMetadata(metadata);
+        setVaultHandle(handle);
+        setView('vault_panel');
+        setHeatmapKey(prev => prev + 1);
+      })
+      .catch((error) => {
+        console.error('Failed to auto-open recent vault:', error);
+        setView('vault_library');
+      });
+  }, [session]);
 
   const handleVaultPractice = (set: PracticeSet, url: string, item: VaultItem) => {
     setPracticeSet(set);
     setMediaUrl(url);
     setVaultItem(item);
-    setPracticeMode('audio');
-    setPracticeSubMode('dictation');
-
-    const ytUrl = vaultMetadata?.motivational_youtube_url || '';
-    setYoutubeUrl(ytUrl);
-
+    setYoutubeUrl(vaultMetadata?.motivational_youtube_url || '');
     setView('vault_practice');
   };
 
@@ -90,29 +107,11 @@ const App: React.FC = () => {
     setVaultMetadata(metadata);
     setVaultHandle(handle);
     setView('vault_panel');
+    setHeatmapKey(prev => prev + 1);
   };
 
   const handleUpdateVaultMetadata = (updatedMetadata: VaultMetadata) => {
     setVaultMetadata(updatedMetadata);
-  };
-
-  const resetToSetup = () => {
-    revokeMediaUrl();
-    setPracticeSet(null);
-    setMediaUrl(null);
-    setView('setup');
-    setHeatmapKey(prev => prev + 1);
-  };
-
-  const resetToModeSelection = () => {
-    revokeMediaUrl();
-    setPracticeSet(null);
-    setMediaUrl(null);
-    setVaultMetadata(null);
-    setVaultItem(null);
-    setVaultHandle(null);
-    setView('mode_selection');
-    setHeatmapKey(prev => prev + 1);
   };
 
   const resetToVaultPanel = () => {
@@ -122,6 +121,19 @@ const App: React.FC = () => {
     setVaultItem(null);
     setView('vault_panel');
     setHeatmapKey(prev => prev + 1);
+  };
+
+  const handleCreateDefaultVault = async () => {
+    setOnboardingBusy(true);
+    setOnboardingError(null);
+    try {
+      const { metadata, handle } = await VaultService.openOrCreateDefaultVault();
+      handleVaultSelected(metadata, handle);
+    } catch (error) {
+      setOnboardingError(error instanceof Error ? error.message : 'Failed to create default vault.');
+    } finally {
+      setOnboardingBusy(false);
+    }
   };
 
   const handleSignOut = useCallback(async () => {
@@ -135,20 +147,16 @@ const App: React.FC = () => {
     setVaultHandle(null);
     setSession(null);
     setPendingCount(0);
-    setView('mode_selection');
+    autoOpenedRef.current = false;
+    setView(getInitialView());
   }, [revokeMediaUrl]);
 
   const getHeaderText = () => {
     switch (view) {
-      case 'mode_selection':
+      case 'onboarding':
         return {
           title: 'HODOI Dictation',
-          subtitle: 'Choose your practice mode to get started.'
-        };
-      case 'setup':
-        return {
-          title: 'HODOI Dictation',
-          subtitle: 'Create a new dictation session from your own audio or video.'
+          subtitle: 'Create or open a local practice vault to get started.'
         };
       case 'vault_library':
         return {
@@ -158,24 +166,10 @@ const App: React.FC = () => {
       case 'vault_selector':
         return {
           title: 'Create New Vault',
-          subtitle: 'Select a folder to create your practice vault.'
-        };
-      case 'vault_panel':
-        return {
-          title: vaultMetadata?.folder_display_name || 'Vault Practice',
-          subtitle: 'Choose an item to practice from your vault.'
-        };
-      case 'practice':
-      case 'vault_practice':
-        return {
-          title: 'Practice Session',
-          subtitle: 'Listen carefully and transcribe what you hear or see.'
+          subtitle: 'Select a folder to use as your practice vault.'
         };
       default:
-        return {
-          title: 'HODOI Dictation',
-          subtitle: 'Built for effective language practice.'
-        };
+        return { title: 'HODOI Dictation', subtitle: '' };
     }
   };
 
@@ -192,6 +186,9 @@ const App: React.FC = () => {
   }
 
   const headerText = getHeaderText();
+  const showGlobalHeader = view === 'onboarding' || view === 'vault_library' || view === 'vault_selector';
+  const showHeatmap = showGlobalHeader;
+  const hasRecentVaults = VaultService.getRecentVaults().length > 0;
 
   return (
     <div className="min-h-screen bg-brand-primary flex flex-col items-center p-4 sm:p-6 lg:p-8">
@@ -202,91 +199,57 @@ const App: React.FC = () => {
         onSignOut={handleSignOut}
       />
 
-      <header className="w-full max-w-7xl mb-6 text-center">
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-          {headerText.title}
-        </h1>
-        <p className="mt-2 text-brand-text-dim">
-          {headerText.subtitle}
-        </p>
-      </header>
-      
+      {showGlobalHeader && (
+        <header className="w-full max-w-7xl mb-4 text-center">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            {headerText.title}
+          </h1>
+          <p className="mt-1 text-sm text-brand-text-dim">
+            {headerText.subtitle}
+          </p>
+        </header>
+      )}
+
       <main className="w-full max-w-7xl bg-brand-secondary/50 rounded-lg shadow-2xl border border-gray-700 p-6 sm:p-8">
-        {view === 'mode_selection' && (
-          <div className="text-center space-y-8">
-            <div className="space-y-4">
-              <h2 className="text-2xl font-bold text-white">Select Practice Mode</h2>
-              <p className="text-brand-text-dim">
-                Choose how you'd like to practice your dictation skills.
-              </p>
-            </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
-              {/* File Upload Mode */}
-              <div className="bg-brand-secondary p-6 rounded-lg shadow-lg hover:shadow-xl transition-shadow">
-                <div className="space-y-4">
-                  <div className="w-16 h-16 bg-brand-accent/20 rounded-full flex items-center justify-center mx-auto">
-                    <svg className="w-8 h-8 text-brand-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                    </svg>
-                  </div>
-                  <h3 className="text-xl font-semibold text-white">File Upload Mode</h3>
-                  <p className="text-brand-text-dim text-sm">
-                    Upload individual audio/video files and subtitles for one-time practice sessions.
-                  </p>
-                  <button
-                    onClick={() => {
-                      setView('setup');
-                      setHeatmapKey(prev => prev + 1);
-                    }}
-                    className="w-full px-6 py-3 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent transition-all transform hover:scale-105"
-                  >
-                    Upload Files
-                  </button>
-                </div>
-              </div>
-
-              {/* Vault Mode */}
-              <div className="bg-brand-secondary p-6 rounded-lg shadow-lg hover:shadow-xl transition-shadow">
-                <div className="space-y-4">
-                  <div className="w-16 h-16 bg-green-500/20 rounded-full flex items-center justify-center mx-auto">
-                    <svg className="w-8 h-8 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2-2z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 1v6m8-6v6" />
-                    </svg>
-                  </div>
-                  <h3 className="text-xl font-semibold text-white">Vault Mode</h3>
-                  <p className="text-brand-text-dim text-sm">
-                    Use local folders as practice vaults with automatic progress tracking and completion rules.
-                  </p>
-                  <button
-                    onClick={() => {
-                      setView('vault_library');
-                      setHeatmapKey(prev => prev + 1);
-                    }}
-                    className="w-full px-6 py-3 bg-linear-to-r from-green-500 to-green-600 text-white font-bold rounded-md hover:from-green-600 hover:to-green-700 transition-all transform hover:scale-105"
-                  >
-                    Open Vaults
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Cat Heatmap - shown on mode selection and setup screens */}
-        {(view === 'mode_selection' || view === 'setup' || view === 'vault_library' || view === 'vault_selector') && (
+        {showHeatmap && (
           <div className="mb-6">
             <CatHeatmap key={heatmapKey} />
           </div>
         )}
 
-        {view === 'setup' && 
-          <AuthorView key={heatmapKey} onStartPractice={handleStartPractice} />
-        }
+        {view === 'onboarding' && (
+          <div className="max-w-2xl mx-auto">
+            <div className="bg-brand-secondary p-6 rounded-lg shadow-lg text-center space-y-5">
+              <h2 className="text-xl font-bold text-white">Start with a Vault</h2>
+              <p className="text-brand-text-dim text-sm">
+                Vaults are local folders that hold your audio/subtitle pairs and progress. Create the default vault, or open any existing folder.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                {isTauri() && (
+                  <button
+                    onClick={handleCreateDefaultVault}
+                    disabled={onboardingBusy}
+                    className="px-6 py-3 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent disabled:opacity-60 transition-all"
+                  >
+                    {onboardingBusy ? 'Creating...' : 'Create Default Vault (default_vault)'}
+                  </button>
+                )}
+                <button
+                  onClick={() => setView('vault_selector')}
+                  className="px-6 py-3 bg-green-600 hover:bg-green-500 text-white font-bold rounded-md transition-colors"
+                >
+                  Open Existing Folder as Vault
+                </button>
+              </div>
+              {onboardingError && (
+                <p className="text-sm text-red-400">{onboardingError}</p>
+              )}
+            </div>
+          </div>
+        )}
 
         {view === 'vault_library' && (
-          <VaultLibrary 
+          <VaultLibrary
             onVaultSelected={handleVaultSelected}
             onCreateNewVault={() => setView('vault_selector')}
           />
@@ -297,56 +260,49 @@ const App: React.FC = () => {
         )}
 
         {view === 'vault_panel' && vaultMetadata && vaultHandle && (
-          <VaultPanel 
+          <VaultPanel
             metadata={vaultMetadata}
             vaultHandle={vaultHandle}
             onStartPractice={handleVaultPractice}
-            onBackToVaultSelector={() => setView('vault_library')}
+            onBackToVaultSelector={() => {
+              setView('vault_library');
+              setHeatmapKey(prev => prev + 1);
+            }}
             onUpdateMetadata={handleUpdateVaultMetadata}
           />
         )}
 
-        {view === 'practice' && practiceSet && mediaUrl &&
-          <PracticeView 
-              practiceSet={practiceSet} 
-              mediaUrl={mediaUrl}
-              mode={practiceMode}
-              subMode={practiceSubMode}
-              youtubeUrl={youtubeUrl}
-              session={session}
-              onActivityQueued={refreshPendingCount}
-              onReset={resetToSetup}
-          />
-        }
+        {view === 'vault_panel' && (!vaultMetadata || !vaultHandle) && (
+          <div className="text-center text-brand-text-dim py-12">Opening vault...</div>
+        )}
 
-        {view === 'vault_practice' && practiceSet && mediaUrl && vaultMetadata && vaultItem && vaultHandle &&
-          <VaultPracticeView 
-              practiceSet={practiceSet} 
-              mediaUrl={mediaUrl}
-              mode={practiceMode}
-              subMode={practiceSubMode}
-              youtubeUrl={youtubeUrl}
-              vaultMetadata={vaultMetadata}
-              vaultItem={vaultItem}
-              vaultHandle={vaultHandle}
-              session={session}
-              onActivityQueued={refreshPendingCount}
-              onReset={resetToVaultPanel}
-              onUpdateVaultMetadata={handleUpdateVaultMetadata}
+        {view === 'vault_practice' && practiceSet && mediaUrl && vaultMetadata && vaultItem && vaultHandle && (
+          <VaultPracticeView
+            practiceSet={practiceSet}
+            mediaUrl={mediaUrl}
+            youtubeUrl={youtubeUrl}
+            vaultMetadata={vaultMetadata}
+            vaultItem={vaultItem}
+            vaultHandle={vaultHandle}
+            session={session}
+            onActivityQueued={refreshPendingCount}
+            onReset={resetToVaultPanel}
+            onUpdateVaultMetadata={handleUpdateVaultMetadata}
           />
-        }
+        )}
       </main>
 
-      {view !== 'practice' && view !== 'vault_practice' && (
+      {view === 'vault_selector' && (
         <div className="w-full max-w-7xl mt-6 text-center">
-          {view !== 'mode_selection' && (
-            <button
-              onClick={resetToModeSelection}
-              className="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded-md font-semibold transition-colors text-sm text-white"
-            >
-              ← Back to Mode Selection
-            </button>
-          )}
+          <button
+            onClick={() => {
+              setView(hasRecentVaults ? 'vault_library' : 'onboarding');
+              setHeatmapKey(prev => prev + 1);
+            }}
+            className="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded-md font-semibold transition-colors text-sm text-white"
+          >
+            ← Back
+          </button>
         </div>
       )}
 

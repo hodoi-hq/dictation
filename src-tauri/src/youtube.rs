@@ -47,6 +47,38 @@ pub(crate) fn validate_vault_folder_name(name: &str) -> Result<String, String> {
     if trimmed.ends_with('.') || trimmed.ends_with(' ') {
         return Err("Vault name cannot end with a period or space.".to_string());
     }
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(
+        stem.as_str(),
+        "con"
+            | "prn"
+            | "aux"
+            | "nul"
+            | "com1"
+            | "com2"
+            | "com3"
+            | "com4"
+            | "com5"
+            | "com6"
+            | "com7"
+            | "com8"
+            | "com9"
+            | "lpt1"
+            | "lpt2"
+            | "lpt3"
+            | "lpt4"
+            | "lpt5"
+            | "lpt6"
+            | "lpt7"
+            | "lpt8"
+            | "lpt9"
+    ) {
+        return Err("Vault name cannot use a reserved system filename.".to_string());
+    }
     if trimmed.chars().any(|ch| {
         ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
     }) {
@@ -74,14 +106,14 @@ pub fn create_empty_vault(parent_dir: String, vault_name: String) -> Result<Stri
     Ok(vault_dir.to_string_lossy().into_owned())
 }
 
-fn is_valid_video_id(id: &str) -> bool {
+pub(crate) fn is_valid_video_id(id: &str) -> bool {
     id.len() == 11
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn extract_youtube_video_id(url: &str) -> Option<String> {
+pub(crate) fn extract_youtube_video_id(url: &str) -> Option<String> {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
         return None;
@@ -126,6 +158,42 @@ fn extract_youtube_video_id(url: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+pub(crate) fn is_safe_youtube_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(trimmed) else {
+        return false;
+    };
+    if (parsed.scheme() != "https" && parsed.scheme() != "http")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    if !matches!(host, "youtube.com" | "m.youtube.com" | "youtu.be") {
+        return false;
+    }
+    if extract_youtube_video_id(trimmed).is_some() {
+        return true;
+    }
+    let has_list = parsed
+        .query_pairs()
+        .any(|(key, value)| key == "list" && !value.is_empty());
+    has_list && matches!(parsed.path(), "/playlist" | "/watch")
 }
 
 fn sanitize_slug(title: &str, video_id: &str) -> String {
@@ -1188,6 +1256,21 @@ mod tests {
             None
         );
         assert_eq!(extract_youtube_video_id("https://www.youtube.com/watch?v=short"), None);
+    }
+
+    #[test]
+    fn validates_safe_youtube_urls() {
+        assert!(is_safe_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert!(is_safe_youtube_url("https://youtu.be/dQw4w9WgXcQ"));
+        assert!(is_safe_youtube_url("https://www.youtube.com/playlist?list=PL123"));
+        assert!(is_safe_youtube_url(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"
+        ));
+        assert!(!is_safe_youtube_url("javascript:alert(1)"));
+        assert!(!is_safe_youtube_url("file:///etc/passwd"));
+        assert!(!is_safe_youtube_url("https://evil.example/watch?v=dQw4w9WgXcQ"));
+        assert!(!is_safe_youtube_url("https://user:pass@youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert!(!is_safe_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ --exec id"));
     }
 
     #[test]

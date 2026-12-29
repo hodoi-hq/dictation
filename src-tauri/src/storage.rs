@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -13,11 +14,27 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::youtube::validate_vault_folder_name;
 
-const MAX_ZIP_FILES: usize = 2000;
+const MAX_ZIP_ENTRIES_TOTAL: usize = 5_000;
+const MAX_ZIP_FILES: usize = 2_000;
 const MAX_ZIP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_SUBTITLE_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_AUDIO_BYTES: u64 = 200 * 1024 * 1024;
+const ZIP_BOMB_RATIO_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_COMPRESSION_RATIO: u64 = 100;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "m4a", "mp4", "wav", "aac", "ogg", "opus", "webm"];
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "vtt"];
+const DANGEROUS_EXTENSIONS: &[&str] = &[
+    "exe", "msi", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse", "mjs", "cjs",
+    "wsf", "wsh", "scr", "pif", "dll", "sys", "drv", "cpl", "lnk", "url", "scf", "inf", "chm",
+    "reg", "hta", "jar", "sh", "bash", "zsh", "py", "rb", "pl", "php", "html", "htm", "xhtml",
+    "svg", "app", "appimage", "dmg", "pkg", "deb", "rpm", "apk", "iso", "img", "vhd", "vhdx",
+];
+static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
+const WINDOWS_RESERVED_STEMS: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageInfo {
@@ -644,26 +661,167 @@ pub fn export_vault_zip(
     export_vault_to_zip_inner(&root, Path::new(&vault_dir), Path::new(&dest_zip_path))
 }
 
-fn safe_zip_parts(raw: &str) -> Option<Vec<String>> {
+fn is_harmless_metadata(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    lower.starts_with("__macosx/")
+        || lower == "__macosx"
+        || lower == ".ds_store"
+        || lower.ends_with("/.ds_store")
+        || lower == "thumbs.db"
+        || lower.ends_with("/thumbs.db")
+        || lower == "desktop.ini"
+        || lower.ends_with("/desktop.ini")
+}
+
+fn validate_zip_path_parts(raw: &str) -> Result<Vec<String>, String> {
+    let invalid = || "Security check failed: zip entry has an unsafe path.".to_string();
     if raw.is_empty()
         || raw.starts_with('/')
         || raw.contains('\\')
+        || raw.contains(':')
         || raw.chars().any(char::is_control)
     {
-        return None;
+        return Err(invalid());
     }
     let trimmed = raw.trim_end_matches('/');
     if trimmed.is_empty() {
-        return None;
+        return Err(invalid());
     }
     let mut parts = Vec::new();
     for part in trimmed.split('/') {
-        if part.is_empty() || part == "." || part == ".." {
-            return None;
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part
+                .chars()
+                .any(|ch| matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'))
+            || part.ends_with('.')
+            || part.ends_with(' ')
+        {
+            return Err(invalid());
         }
         parts.push(part.to_string());
     }
-    Some(parts)
+    Ok(parts)
+}
+
+fn is_windows_reserved_name(filename: &str) -> bool {
+    let stem = filename
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    WINDOWS_RESERVED_STEMS.contains(&stem.as_str())
+}
+
+fn has_dangerous_extension(name: &str) -> bool {
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    !ext.is_empty() && DANGEROUS_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
+fn check_compression_ratio(uncompressed: u64, compressed: u64) -> Result<(), String> {
+    if uncompressed > ZIP_BOMB_RATIO_THRESHOLD_BYTES
+        && uncompressed > compressed.max(1).saturating_mul(MAX_COMPRESSION_RATIO)
+    {
+        return Err(
+            "Security check failed: suspicious compression ratio (possible zip bomb).".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn has_dangerous_magic(header: &[u8]) -> bool {
+    const SIGNATURES: &[&[u8]] = &[
+        b"MZ",
+        b"\x7FELF",
+        b"\xFE\xED\xFA\xCE",
+        b"\xFE\xED\xFA\xCF",
+        b"\xCE\xFA\xED\xFE",
+        b"\xCF\xFA\xED\xFE",
+        b"\xCA\xFE\xBA\xBE",
+        b"PK\x03\x04",
+        b"PK\x05\x06",
+        b"#!",
+    ];
+    let header = &header[..header.len().min(64)];
+    if SIGNATURES.iter().any(|signature| header.starts_with(signature)) {
+        return true;
+    }
+    let mut trimmed = header;
+    loop {
+        if trimmed.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            trimmed = &trimmed[3..];
+        } else if trimmed.first().is_some_and(|byte| byte.is_ascii_whitespace()) {
+            trimmed = &trimmed[1..];
+        } else {
+            break;
+        }
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    [&b"<!doctype"[..], b"<html", b"<script", b"<svg", b"<?php"]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
+fn matches_audio_magic(ext: &str, header: &[u8]) -> bool {
+    if has_dangerous_magic(header) {
+        return false;
+    }
+    match ext {
+        "mp3" => {
+            let skip = header.iter().take(32).take_while(|byte| **byte == 0).count();
+            let data = &header[skip..];
+            if data.starts_with(b"ID3") {
+                return true;
+            }
+            data.len() >= 4
+                && data[0] == 0xFF
+                && (data[1] & 0xE0) == 0xE0
+                && (data[1] & 0x18) != 0x08
+                && matches!(data[1] & 0x06, 0x02 | 0x04)
+                && (data[2] & 0xF0) != 0xF0
+                && (data[2] & 0x0C) != 0x0C
+        }
+        "m4a" | "mp4" => header.len() >= 8 && &header[4..8] == b"ftyp",
+        "wav" => {
+            header.len() >= 12 && &header[0..4] == b"RIFF" && &header[8..12] == b"WAVE"
+        }
+        "ogg" | "opus" => header.starts_with(b"OggS"),
+        "webm" => header.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
+        "aac" => {
+            header.starts_with(b"ID3")
+                || header.starts_with(b"ADIF")
+                || (header.len() >= 2 && header[0] == 0xFF && (header[1] & 0xF6) == 0xF0)
+        }
+        _ => false,
+    }
+}
+
+fn validate_subtitle_bytes(name: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.contains(&0) || has_dangerous_magic(bytes) {
+        return Err(format!(
+            "Security check failed: \"{name}\" is not a valid subtitle file."
+        ));
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| format!("Security check failed: \"{name}\" is not valid UTF-8."))?;
+    if !text.contains("-->") {
+        return Err(format!(
+            "Security check failed: \"{name}\" does not contain valid subtitle cues."
+        ));
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("<script")
+        || lower.contains("javascript:")
+        || lower.contains("<!doctype html")
+    {
+        return Err(format!(
+            "Security check failed: \"{name}\" contains disallowed script content."
+        ));
+    }
+    Ok(())
 }
 
 fn relative_entry_name(parts: &[String], wrapper: Option<&str>) -> Option<String> {
@@ -745,15 +903,19 @@ fn sanitize_import_name(raw: &str) -> String {
     }
     let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let limited = collapsed.chars().take(80).collect::<String>();
-    let trimmed = limited.trim_end_matches(|ch| ch == '.' || ch == ' ').trim().to_string();
-    if trimmed.is_empty() {
+    let trimmed = limited
+        .trim_start_matches(|ch| ch == '.' || ch == '_' || ch == ' ')
+        .trim_end_matches(|ch| ch == '.' || ch == ' ')
+        .trim()
+        .to_string();
+    if trimmed.is_empty() || is_windows_reserved_name(&trimmed) {
         "Imported Vault".to_string()
     } else {
         trimmed
     }
 }
 
-fn create_unique_vault_dir(root: &Path, base_name: &str) -> Result<PathBuf, String> {
+fn next_unique_vault_name(root: &Path, base_name: &str) -> String {
     let mut index = 1u32;
     loop {
         let name = if index == 1 {
@@ -761,22 +923,16 @@ fn create_unique_vault_dir(root: &Path, base_name: &str) -> Result<PathBuf, Stri
         } else {
             format!("{base_name} ({index})")
         };
-        let candidate = root.join(&name);
-        match fs::create_dir(&candidate) {
-            Ok(()) => return Ok(candidate),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                index += 1;
-                if index > 10_000 {
-                    return Err("Could not find an available vault folder name.".to_string());
-                }
-            }
-            Err(error) => return Err(format!("Failed to create vault folder: {error}")),
+        if !root.join(&name).exists() {
+            return name;
         }
+        index += 1;
     }
 }
 
 fn write_imported_metadata(
     folder: &Path,
+    final_folder: &Path,
     display_name: &str,
     manifest: &CommunityVaultManifest,
     extracted: &HashSet<String>,
@@ -802,11 +958,22 @@ fn write_imported_metadata(
             audio_file.map(Value::String).unwrap_or(Value::Null),
         );
         object.insert("subtitle_file".to_string(), json!(item.subtitle_file));
-        if let Some(video_id) = &item.youtube_video_id {
-            object.insert("youtube_video_id".to_string(), json!(video_id));
+        let video_id = item
+            .youtube_video_id
+            .as_deref()
+            .filter(|id| crate::youtube::is_valid_video_id(id));
+        let url_id = item
+            .url_youtube
+            .as_deref()
+            .and_then(crate::youtube::extract_youtube_video_id);
+        if let Some(id) = video_id {
+            object.insert("youtube_video_id".to_string(), json!(id));
         }
-        if let Some(url) = &item.url_youtube {
-            object.insert("url_youtube".to_string(), json!(url));
+        if let Some(id) = url_id.or_else(|| video_id.map(str::to_string)) {
+            object.insert(
+                "url_youtube".to_string(),
+                json!(format!("https://www.youtube.com/watch?v={id}")),
+            );
         }
         object.insert("last_practiced".to_string(), Value::Null);
         object.insert("status".to_string(), json!("pending"));
@@ -823,7 +990,7 @@ fn write_imported_metadata(
         items.push(Value::Object(object));
     }
 
-    let canonical = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let canonical = fs::canonicalize(final_folder).unwrap_or_else(|_| final_folder.to_path_buf());
     let mut meta = Map::new();
     meta.insert("version".to_string(), json!(1));
     meta.insert(
@@ -838,8 +1005,9 @@ fn write_imported_metadata(
         json!({ "accuracy_pct_threshold": 90 }),
     );
     if let Some(url) = &manifest.motivational_youtube_url {
-        if !url.trim().is_empty() {
-            meta.insert("motivational_youtube_url".to_string(), json!(url));
+        let trimmed = url.trim();
+        if !trimmed.is_empty() && crate::youtube::is_safe_youtube_url(trimmed) {
+            meta.insert("motivational_youtube_url".to_string(), json!(trimmed));
         }
     }
     meta.insert("items".to_string(), Value::Array(items));
@@ -858,6 +1026,9 @@ fn import_vault_from_zip_inner(
         .map_err(|e| format!("Failed to prepare vaults directory: {e}"))?;
     let zip_file = File::open(zip_path).map_err(|e| format!("Failed to open zip file: {e}"))?;
     let mut archive = ZipArchive::new(zip_file).map_err(|e| format!("Invalid zip archive: {e}"))?;
+    if archive.len() > MAX_ZIP_ENTRIES_TOTAL {
+        return Err("Security check failed: zip archive contains too many entries.".to_string());
+    }
 
     let mut skipped_files = 0usize;
     let mut entries: Vec<(usize, Vec<String>)> = Vec::new();
@@ -865,18 +1036,25 @@ fn import_vault_from_zip_inner(
         let entry = archive
             .by_index(index)
             .map_err(|e| format!("Failed to read zip entry: {e}"))?;
+        if entry.is_symlink()
+            || entry
+                .unix_mode()
+                .is_some_and(|mode| (mode & 0o170000) == 0o120000)
+        {
+            return Err("Security check failed: zip archive contains a symbolic link.".to_string());
+        }
         let raw = entry.name().to_string();
+        let parts = validate_zip_path_parts(&raw)?;
         if entry.is_dir() || raw.ends_with('/') {
             continue;
         }
-        let Some(parts) = safe_zip_parts(&raw) else {
-            skipped_files += 1;
+        if is_harmless_metadata(&raw) {
             continue;
-        };
-        if parts.first().map(String::as_str) == Some("__MACOSX")
-            || parts.last().map(String::as_str) == Some(".DS_Store")
-        {
-            continue;
+        }
+        if parts.iter().any(|part| is_windows_reserved_name(part)) {
+            return Err(
+                "Security check failed: archive contains a reserved Windows filename.".to_string(),
+            );
         }
         entries.push((index, parts));
     }
@@ -892,6 +1070,16 @@ fn import_vault_from_zip_inner(
         None
     };
 
+    for (_, parts) in &entries {
+        if let Some(name) = parts.last() {
+            if has_dangerous_extension(name) {
+                return Err(format!(
+                    "Security check failed: archive contains a potentially dangerous file ({name})."
+                ));
+            }
+        }
+    }
+
     let mut manifest_index = None;
     for (index, parts) in &entries {
         if relative_entry_name(parts, wrapper.as_deref()).as_deref() == Some("vault.json") {
@@ -903,6 +1091,7 @@ fn import_vault_from_zip_inner(
         let entry = archive
             .by_index(index)
             .map_err(|e| format!("Failed to read vault.json: {e}"))?;
+        check_compression_ratio(entry.size(), entry.compressed_size())?;
         let mut bytes = Vec::new();
         entry
             .take(MAX_MANIFEST_BYTES + 1)
@@ -936,14 +1125,19 @@ fn import_vault_from_zip_inner(
     let sanitized = sanitize_import_name(&strip_vault_suffix(&raw_name));
     let clean_name = validate_vault_folder_name(&sanitized)
         .unwrap_or_else(|_| "Imported Vault".to_string());
-    let folder = create_unique_vault_dir(vaults_root, &clean_name)?;
-    let folder_name = folder
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| clean_name.clone());
+    let canonical_root = fs::canonicalize(vaults_root).unwrap_or_else(|_| vaults_root.to_path_buf());
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    let staging_dir = vaults_root.join(format!(".importing-{nanos}-{}-{seq}", std::process::id()));
+    fs::create_dir(&staging_dir)
+        .map_err(|e| format!("Failed to create staging folder: {e}"))?;
 
-    let extraction: Result<(usize, HashSet<String>), String> = (|| {
+    let extraction: Result<(usize, String, PathBuf), String> = (|| {
         let mut extracted = HashSet::new();
+        let mut seen_lower = HashSet::new();
         let mut total_bytes = 0u64;
         for (index, parts) in &entries {
             let Some(relative) = relative_entry_name(parts, wrapper.as_deref()) else {
@@ -958,37 +1152,110 @@ fn import_vault_from_zip_inner(
                 continue;
             }
             if extracted.len() >= MAX_ZIP_FILES {
-                return Err("Zip archive contains too many files (limit 2000).".to_string());
+                return Err(
+                    "Security check failed: zip archive contains too many files.".to_string(),
+                );
             }
+            if !seen_lower.insert(relative.to_ascii_lowercase()) {
+                return Err(
+                    "Security check failed: archive contains colliding filenames.".to_string(),
+                );
+            }
+            let ext = stopper_extension(&relative).unwrap_or_default();
             let entry = archive
                 .by_index(*index)
                 .map_err(|e| format!("Failed to read zip entry {relative}: {e}"))?;
-            let remaining = MAX_ZIP_BYTES - total_bytes;
-            let dest_path = folder.join(&relative);
-            let mut out_file = File::create(&dest_path)
-                .map_err(|e| format!("Failed to write {relative}: {e}"))?;
-            let written = io::copy(&mut entry.take(remaining + 1), &mut out_file)
-                .map_err(|e| format!("Failed to extract {relative}: {e}"))?;
-            if written > remaining {
-                return Err("Zip archive exceeds the 2 GiB uncompressed size limit.".to_string());
+            let compressed_size = entry.compressed_size();
+            check_compression_ratio(entry.size(), compressed_size)?;
+            let dest_path = staging_dir.join(&relative);
+            let remaining_total = MAX_ZIP_BYTES - total_bytes;
+
+            if is_subtitle_file(&relative) {
+                let limit = MAX_SUBTITLE_BYTES.min(remaining_total);
+                let mut limited = entry.take(limit + 1);
+                let mut bytes = Vec::new();
+                limited
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| format!("Failed to extract {relative}: {e}"))?;
+                let written = bytes.len() as u64;
+                if total_bytes + written > MAX_ZIP_BYTES {
+                    return Err(
+                        "Zip archive exceeds the 2 GiB uncompressed size limit.".to_string(),
+                    );
+                }
+                if written > MAX_SUBTITLE_BYTES {
+                    return Err(format!("Subtitle file {relative} exceeds the 5 MiB limit."));
+                }
+                validate_subtitle_bytes(&relative, &bytes)?;
+                fs::write(&dest_path, &bytes)
+                    .map_err(|e| format!("Failed to write {relative}: {e}"))?;
+                total_bytes += written;
+            } else {
+                let limit = MAX_AUDIO_BYTES.min(remaining_total);
+                let mut limited = entry.take(limit + 1);
+                let mut header = vec![0u8; 64];
+                let mut header_len = 0usize;
+                while header_len < header.len() {
+                    let read = limited
+                        .read(&mut header[header_len..])
+                        .map_err(|e| format!("Failed to read {relative}: {e}"))?;
+                    if read == 0 {
+                        break;
+                    }
+                    header_len += read;
+                }
+                header.truncate(header_len);
+                if !matches_audio_magic(&ext, &header) {
+                    return Err(format!(
+                        "Security check failed: \"{relative}\" does not match a valid {ext} audio file."
+                    ));
+                }
+                let mut out_file = File::create(&dest_path)
+                    .map_err(|e| format!("Failed to write {relative}: {e}"))?;
+                out_file
+                    .write_all(&header)
+                    .map_err(|e| format!("Failed to write {relative}: {e}"))?;
+                let rest = io::copy(&mut limited, &mut out_file)
+                    .map_err(|e| format!("Failed to extract {relative}: {e}"))?;
+                let written = header.len() as u64 + rest;
+                check_compression_ratio(written, compressed_size)?;
+                if total_bytes + written > MAX_ZIP_BYTES {
+                    return Err(
+                        "Zip archive exceeds the 2 GiB uncompressed size limit.".to_string(),
+                    );
+                }
+                if written > MAX_AUDIO_BYTES {
+                    return Err(format!("Audio file {relative} exceeds the 200 MiB limit."));
+                }
+                total_bytes += written;
             }
-            total_bytes += written;
             extracted.insert(relative);
         }
         let subtitle_count = extracted.iter().filter(|name| is_subtitle_file(name)).count();
         if subtitle_count == 0 {
             return Err("The zip archive does not contain any .srt or .vtt subtitle files.".to_string());
         }
+        let folder_name = next_unique_vault_name(vaults_root, &clean_name);
+        let final_path = vaults_root.join(&folder_name);
         if let Some(manifest) = &manifest {
-            write_imported_metadata(&folder, &folder_name, manifest, &extracted)?;
+            let final_meta_path = canonical_root.join(&folder_name);
+            write_imported_metadata(
+                &staging_dir,
+                &final_meta_path,
+                &folder_name,
+                manifest,
+                &extracted,
+            )?;
         }
-        Ok((extracted.len(), extracted))
+        fs::rename(&staging_dir, &final_path)
+            .map_err(|e| format!("Failed to finalize imported vault: {e}"))?;
+        Ok((extracted.len(), folder_name, final_path))
     })();
 
-    let (imported_files, _extracted) = match extraction {
+    let (imported_files, folder_name, folder) = match extraction {
         Ok(result) => result,
         Err(error) => {
-            let _ = fs::remove_dir_all(&folder);
+            let _ = fs::remove_dir_all(&staging_dir);
             return Err(error);
         }
     };
@@ -1045,6 +1312,22 @@ mod tests {
     impl Drop for TempDir {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const VALID_SRT: &[u8] = b"1\n00:00:00,000 --> 00:00:01,000\nHello\n";
+    const VALID_MP3: &[u8] = b"ID3\x03\x00\x00\x00\x00\x00\x00";
+
+    fn assert_clean_root(root: &Path) {
+        if root.exists() {
+            let leftovers: Vec<String> = fs::read_dir(root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert!(
+                leftovers.is_empty(),
+                "unexpected entries left behind: {leftovers:?}"
+            );
         }
     }
 
@@ -1138,7 +1421,7 @@ mod tests {
         });
         fs::write(vault.join("meta_vault.json"), meta.to_string()).unwrap();
         fs::write(vault.join("lesson-1.srt"), "1\n00:00:00,000 --> 00:00:01,000\nHello\n").unwrap();
-        fs::write(vault.join("lesson-1.mp3"), b"fake-mp3-data").unwrap();
+        fs::write(vault.join("lesson-1.mp3"), VALID_MP3).unwrap();
 
         let zip_path = temp.path().join("my-vault.zip");
         let exported = export_vault_to_zip_inner(&root, &vault, &zip_path).unwrap();
@@ -1163,7 +1446,7 @@ mod tests {
             fs::read_to_string(imported_dir.join("lesson-1.srt")).unwrap(),
             "1\n00:00:00,000 --> 00:00:01,000\nHello\n"
         );
-        assert_eq!(fs::read(imported_dir.join("lesson-1.mp3")).unwrap(), b"fake-mp3-data");
+        assert_eq!(fs::read(imported_dir.join("lesson-1.mp3")).unwrap(), VALID_MP3);
         let imported_meta: Value =
             serde_json::from_str(&fs::read_to_string(imported_dir.join("meta_vault.json")).unwrap()).unwrap();
         assert_eq!(imported_meta["version"], json!(1));
@@ -1199,7 +1482,7 @@ mod tests {
         write_zip(
             &flat_zip,
             &[
-                ("01-01.mp3", b"audio"),
+                ("01-01.mp3", VALID_MP3),
                 ("01-01.srt", b"1\n00:00:00,000 --> 00:00:01,000\nNi hao\n"),
             ],
         );
@@ -1217,7 +1500,7 @@ mod tests {
         write_zip(
             &wrapped_zip,
             &[
-                ("MyWrap/01-01.mp3", b"audio"),
+                ("MyWrap/01-01.mp3", VALID_MP3),
                 ("MyWrap/01-01.srt", b"1\n00:00:00,000 --> 00:00:01,000\nWrap\n"),
                 ("__MACOSX/MyWrap/._01-01.srt", b"junk"),
             ],
@@ -1239,20 +1522,281 @@ mod tests {
         write_zip(
             &zip_path,
             &[
-                ("../escape.srt", b"escaped"),
+                ("../escape.srt", VALID_SRT),
                 ("bad.exe", b"binary"),
-                ("good.srt", b"1\n00:00:00,000 --> 00:00:01,000\nSafe\n"),
+                ("good.srt", VALID_SRT),
             ],
         );
-        let imported = import_vault_from_zip_inner(&root, &zip_path, Some("Safe Vault".to_string()).as_deref()).unwrap();
-        assert_eq!(imported.folder_name, "Safe Vault");
-        assert_eq!(imported.imported_files, 1);
-        assert!(imported.skipped_files >= 2);
-        let folder = PathBuf::from(&imported.folder_path);
-        assert!(folder.join("good.srt").is_file());
-        assert!(!folder.join("bad.exe").exists());
+        assert!(import_vault_from_zip_inner(&root, &zip_path, Some("Safe Vault")).is_err());
+        assert_clean_root(&root);
         assert!(!root.join("escape.srt").exists());
         assert!(!temp.path().join("escape.srt").exists());
+
+        let readme_zip = temp.path().join("readme.zip");
+        write_zip(
+            &readme_zip,
+            &[("README.txt", b"hello"), ("01.srt", VALID_SRT)],
+        );
+        let imported =
+            import_vault_from_zip_inner(&root, &readme_zip, Some("Safe Vault")).unwrap();
+        assert_eq!(imported.imported_files, 1);
+        assert_eq!(imported.skipped_files, 1);
+        let folder = PathBuf::from(&imported.folder_path);
+        assert!(folder.join("01.srt").is_file());
+        assert!(!folder.join("README.txt").exists());
+    }
+
+    #[test]
+    fn rejects_zip_slip_fail_closed() {
+        let temp = TempDir::new("slip");
+        let root = temp.path().join("vaults_data");
+        let zip_path = temp.path().join("slip.zip");
+        write_zip(
+            &zip_path,
+            &[("../escape.srt", VALID_SRT), ("01.srt", VALID_SRT)],
+        );
+        let error = import_vault_from_zip_inner(&root, &zip_path, None).unwrap_err();
+        assert!(error.starts_with("Security check failed:"), "{error}");
+        assert_clean_root(&root);
+        assert!(!root.join("escape.srt").exists());
+        assert!(!temp.path().join("escape.srt").exists());
+    }
+
+    #[test]
+    fn rejects_executable_extension_fail_closed() {
+        let temp = TempDir::new("dangext");
+        for (label, name) in [
+            ("exe", "payload.exe"),
+            ("ps1", "script.ps1"),
+            ("html", "page.html"),
+        ] {
+            let root = temp.path().join(format!("vaults_{label}"));
+            let zip_path = temp.path().join(format!("{label}.zip"));
+            write_zip(&zip_path, &[(name, b"payload"), ("01.srt", VALID_SRT)]);
+            let error = import_vault_from_zip_inner(&root, &zip_path, None).unwrap_err();
+            assert!(error.contains("potentially dangerous file"), "{error}");
+            assert_clean_root(&root);
+        }
+    }
+
+    #[test]
+    fn rejects_spoofed_mp3_with_pe_magic_bytes() {
+        let temp = TempDir::new("pemagic");
+        let root = temp.path().join("vaults_data");
+        let zip_path = temp.path().join("spoof.zip");
+        write_zip(
+            &zip_path,
+            &[
+                ("01.mp3", b"MZ\x90\x00\x03\x00\x00\x00"),
+                ("01.srt", VALID_SRT),
+            ],
+        );
+        let error = import_vault_from_zip_inner(&root, &zip_path, None).unwrap_err();
+        assert!(
+            error.contains("does not match a valid mp3 audio file"),
+            "{error}"
+        );
+        assert_clean_root(&root);
+
+        // UTF-16 LE BOM (0xFF 0xFE) must NOT spoof MPEG audio frame sync.
+        let utf16_zip = temp.path().join("utf16_spoof.zip");
+        write_zip(
+            &utf16_zip,
+            &[
+                ("01.mp3", b"\xFF\xFE<\x00s\x00c\x00r\x00i\x00p\x00t\x00>\x00"),
+                ("01.srt", VALID_SRT),
+            ],
+        );
+        assert!(import_vault_from_zip_inner(&root, &utf16_zip, None).is_err());
+        assert_clean_root(&root);
+    }
+
+    #[test]
+    fn rejects_traversal_metadata_and_sanitizes_reserved_vault_names() {
+        let temp = TempDir::new("audit_edge");
+        let root = temp.path().join("vaults_data");
+
+        let ds_zip = temp.path().join("ds_traversal.zip");
+        write_zip(
+            &ds_zip,
+            &[("../../.DS_Store", b"junk"), ("01.srt", VALID_SRT)],
+        );
+        assert!(import_vault_from_zip_inner(&root, &ds_zip, None).is_err());
+        assert_clean_root(&root);
+
+        let url_zip = temp.path().join("shortcut.zip");
+        write_zip(
+            &url_zip,
+            &[("evil.url", b"[InternetShortcut]"), ("01.srt", VALID_SRT)],
+        );
+        assert!(import_vault_from_zip_inner(&root, &url_zip, None).is_err());
+        assert_clean_root(&root);
+
+        let reserved_zip = temp.path().join("CON.zip");
+        write_zip(&reserved_zip, &[("01.srt", VALID_SRT)]);
+        let imported = import_vault_from_zip_inner(&root, &reserved_zip, Some(".CON")).unwrap();
+        assert_eq!(imported.folder_name, "Imported Vault");
+    }
+
+    #[test]
+    fn rejects_malicious_subtitle_payload() {
+        let temp = TempDir::new("badsub");
+        let payloads: &[(&str, &[u8])] = &[
+            (
+                "script",
+                b"1\n00:00:00,000 --> 00:00:01,000\n<script>alert(1)</script>\n",
+            ),
+            ("nul", b"1\n00:00:00,000 --> 00:00:01,000\nHello\0World\n"),
+            (
+                "javascript",
+                b"1\n00:00:00,000 --> 00:00:01,000\nclick javascript:alert(1)\n",
+            ),
+            ("nocue", b"not a subtitle"),
+        ];
+        for (label, payload) in payloads {
+            let root = temp.path().join(format!("vaults_{label}"));
+            let zip_path = temp.path().join(format!("{label}.zip"));
+            write_zip(&zip_path, &[("01.srt", payload)]);
+            assert!(import_vault_from_zip_inner(&root, &zip_path, None).is_err());
+            assert_clean_root(&root);
+        }
+    }
+
+    #[test]
+    fn rejects_symlink_in_zip() {
+        let temp = TempDir::new("symlink");
+        let root = temp.path().join("vaults_data");
+        let zip_path = temp.path().join("symlink.zip");
+        let file = File::create(&zip_path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        writer
+            .add_symlink("link.srt", "/etc/passwd", SimpleFileOptions::default())
+            .unwrap();
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("01.srt", options).unwrap();
+        writer.write_all(VALID_SRT).unwrap();
+        writer.finish().unwrap();
+        let error = import_vault_from_zip_inner(&root, &zip_path, None).unwrap_err();
+        assert!(error.contains("symbolic link"), "{error}");
+        assert_clean_root(&root);
+    }
+
+    #[test]
+    fn rejects_windows_reserved_and_ads_names() {
+        let temp = TempDir::new("reserved");
+        let root = temp.path().join("vaults_data");
+        for (label, name) in [("con", "CON.srt"), ("nul", "nul.mp3"), ("com1", "COM1.txt")] {
+            let zip_path = temp.path().join(format!("{label}.zip"));
+            write_zip(&zip_path, &[(name, VALID_SRT), ("01.srt", VALID_SRT)]);
+            let error = import_vault_from_zip_inner(&root, &zip_path, None).unwrap_err();
+            assert!(error.contains("reserved Windows filename"), "{error}");
+            assert_clean_root(&root);
+        }
+        let ads_zip = temp.path().join("ads.zip");
+        write_zip(
+            &ads_zip,
+            &[("01.mp3:evil.exe", VALID_MP3), ("01.srt", VALID_SRT)],
+        );
+        let error = import_vault_from_zip_inner(&root, &ads_zip, None).unwrap_err();
+        assert!(error.starts_with("Security check failed:"), "{error}");
+        assert_clean_root(&root);
+    }
+
+    #[test]
+    fn rejects_zip_bomb_high_ratio() {
+        let temp = TempDir::new("zipbomb");
+        let root = temp.path().join("vaults_data");
+        let zip_path = temp.path().join("bomb.zip");
+        let zeros = vec![0u8; 11 * 1024 * 1024];
+        write_zip(
+            &zip_path,
+            &[("01.mp3", zeros.as_slice()), ("01.srt", VALID_SRT)],
+        );
+        let error = import_vault_from_zip_inner(&root, &zip_path, None).unwrap_err();
+        assert!(error.contains("compression ratio"), "{error}");
+        assert_clean_root(&root);
+    }
+
+    #[test]
+    fn strips_malicious_urls_from_vault_json() {
+        let temp = TempDir::new("safemeta");
+        let root = temp.path().join("vaults_data");
+        let zip_path = temp.path().join("meta.zip");
+        let manifest = json!({
+            "schema": "hodoi-dictation-vault",
+            "schema_version": 1,
+            "name": "Unsafe Vault",
+            "exported_at": "2026-01-01T00:00:00Z",
+            "motivational_youtube_url": "file:///etc/passwd",
+            "items": [
+                {
+                    "id": "bad-item",
+                    "subtitle_file": "01.srt",
+                    "youtube_video_id": "javascript",
+                    "url_youtube": "javascript:alert(1)"
+                },
+                {
+                    "id": "good-item",
+                    "subtitle_file": "02.srt",
+                    "youtube_video_id": "dQw4w9WgXcQ",
+                    "url_youtube": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                }
+            ]
+        });
+        let manifest_text = manifest.to_string();
+        write_zip(
+            &zip_path,
+            &[
+                ("vault.json", manifest_text.as_bytes()),
+                ("01.srt", VALID_SRT),
+                ("02.srt", VALID_SRT),
+            ],
+        );
+        let imported = import_vault_from_zip_inner(&root, &zip_path, None).unwrap();
+        let folder = PathBuf::from(&imported.folder_path);
+        let meta: Value =
+            serde_json::from_str(&fs::read_to_string(folder.join("meta_vault.json")).unwrap())
+                .unwrap();
+        assert!(meta.get("motivational_youtube_url").is_none());
+        let items = meta["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items[0].get("url_youtube").is_none());
+        assert!(items[0].get("youtube_video_id").is_none());
+        assert_eq!(items[1]["youtube_video_id"], json!("dQw4w9WgXcQ"));
+        assert_eq!(
+            items[1]["url_youtube"],
+            json!("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        );
+    }
+
+    #[test]
+    fn allows_legitimate_audio_formats_and_harmless_readme() {
+        let temp = TempDir::new("audioformats");
+        let root = temp.path().join("vaults_data");
+        let zip_path = temp.path().join("formats.zip");
+        write_zip(
+            &zip_path,
+            &[
+                ("01.mp3", b"ID3\x04\x00\x00\x00\x00\x00\x00"),
+                ("02.mp3", b"\xFF\xFB\x90\x64\x00\x00"),
+                ("03.m4a", b"\x00\x00\x00\x18ftypM4A "),
+                ("04.wav", b"RIFF\x24\x00\x00\x00WAVEfmt "),
+                ("05.ogg", b"OggS\x00\x02\x00\x00\x00\x00"),
+                ("06.webm", b"\x1A\x45\xDF\xA3\x9F\x42\x86\x81"),
+                ("01.srt", VALID_SRT),
+                ("README.txt", b"hello"),
+            ],
+        );
+        let imported = import_vault_from_zip_inner(&root, &zip_path, None).unwrap();
+        assert_eq!(imported.imported_files, 7);
+        assert_eq!(imported.skipped_files, 1);
+        let folder = PathBuf::from(&imported.folder_path);
+        for name in [
+            "01.mp3", "02.mp3", "03.m4a", "04.wav", "05.ogg", "06.webm", "01.srt",
+        ] {
+            assert!(folder.join(name).is_file(), "missing {name}");
+        }
+        assert!(!folder.join("README.txt").exists());
     }
 
     #[test]

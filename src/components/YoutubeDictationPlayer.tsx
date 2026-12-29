@@ -31,6 +31,7 @@ declare global {
 }
 
 const IFRAME_API_SRC = 'https://www.youtube.com/iframe_api';
+const IFRAME_API_TIMEOUT_MS = 15_000;
 let ytApiPromise: Promise<any> | null = null;
 
 const loadYouTubeIframeApi = (): Promise<any> => {
@@ -38,23 +39,44 @@ const loadYouTubeIframeApi = (): Promise<any> => {
   if (ytApiPromise) return ytApiPromise;
 
   ytApiPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    let scriptEl: HTMLScriptElement | null = null;
+    const finish = (ok: boolean, value: any) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (!ok) {
+        ytApiPromise = null;
+        scriptEl?.remove();
+        reject(value);
+      } else {
+        resolve(value);
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(false, new Error('youtubePlayer.apiNetwork'));
+    }, IFRAME_API_TIMEOUT_MS);
+
     const previousReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       if (typeof previousReady === 'function') previousReady();
-      if (window.YT?.Player) resolve(window.YT);
-      else reject(new Error('youtubePlayer.apiMissing'));
+      if (window.YT?.Player) finish(true, window.YT);
+      else finish(false, new Error('youtubePlayer.apiMissing'));
     };
 
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${IFRAME_API_SRC}"]`);
-    if (existing) return;
+    if (existing) {
+      scriptEl = existing;
+      return;
+    }
 
     const script = document.createElement('script');
+    scriptEl = script;
     script.src = IFRAME_API_SRC;
     script.async = true;
     script.onerror = () => {
-      ytApiPromise = null;
-      script.remove();
-      reject(new Error('youtubePlayer.apiNetwork'));
+      finish(false, new Error('youtubePlayer.apiNetwork'));
     };
     document.head.appendChild(script);
   });

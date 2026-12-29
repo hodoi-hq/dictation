@@ -5,6 +5,27 @@ import FullAudioLyricsView from './FullAudioLyricsView';
 import { useI18n } from '../i18n';
 import { MusicalNoteIcon } from './icons';
 
+const readStoredBool = (key: string, fallback: boolean): boolean => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage failures.
+  }
+  return fallback;
+};
+
+const readStoredNumber = (key: string, fallback: number, min: number, max: number): number => {
+  try {
+    const parsed = parseFloat(localStorage.getItem(key) || '');
+    if (Number.isFinite(parsed)) return Math.min(max, Math.max(min, parsed));
+  } catch {
+    // Ignore storage failures.
+  }
+  return fallback;
+};
+
 interface VaultListenViewProps {
   practiceSet: PracticeSet;
   mediaUrl: string | null;
@@ -40,22 +61,39 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   const [ytError, setYtError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const [isMuted, setIsMuted] = useState(() => JSON.parse(localStorage.getItem('dictation-isMuted') || 'false'));
-  const [volume, setVolume] = useState(() => parseFloat(localStorage.getItem('dictation-volume') || '1'));
-  const [volumeBoost, setVolumeBoost] = useState(() => parseFloat(localStorage.getItem('dictation-volumeBoost') || '1'));
-  const [playbackSpeed, setPlaybackSpeed] = useState(() => parseFloat(localStorage.getItem('dictation-playbackSpeed') || '1'));
+  const [isMuted, setIsMuted] = useState(() => readStoredBool('dictation-isMuted', false));
+  const [volume, setVolume] = useState(() => readStoredNumber('dictation-volume', 1, 0, 1));
+  const [volumeBoost, setVolumeBoost] = useState(() => readStoredNumber('dictation-volumeBoost', 1, 1, 2));
+  const [playbackSpeed, setPlaybackSpeed] = useState(() => readStoredNumber('dictation-playbackSpeed', 1, 0.5, 2));
 
   const mediaRef = useRef<HTMLAudioElement>(null);
   const ytPlayerRef = useRef<YoutubeDictationPlayerHandle>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const progressFillRef = useRef<HTMLDivElement>(null);
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
 
   useEffect(() => {
-    localStorage.setItem('dictation-isMuted', JSON.stringify(isMuted));
-    localStorage.setItem('dictation-volume', volume.toString());
-    localStorage.setItem('dictation-volumeBoost', volumeBoost.toString());
-    localStorage.setItem('dictation-playbackSpeed', playbackSpeed.toString());
+    const timer = window.setTimeout(() => {
+      try {
+        const pairs: Array<[string, string]> = [
+          ['dictation-isMuted', JSON.stringify(isMuted)],
+          ['dictation-volume', volume.toString()],
+          ['dictation-volumeBoost', volumeBoost.toString()],
+          ['dictation-playbackSpeed', playbackSpeed.toString()],
+        ];
+        for (const [key, value] of pairs) {
+          if (localStorage.getItem(key) !== value) {
+            localStorage.setItem(key, value);
+          }
+        }
+      } catch {
+        // Ignore storage failures.
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [isMuted, volume, volumeBoost, playbackSpeed]);
 
   useEffect(() => {
@@ -132,17 +170,20 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   }, [mediaUrl]);
 
   useEffect(() => {
-    if (mediaMode !== 'video' || !ytReady) return;
-    ytPlayerRef.current?.setPlaybackRate(playbackSpeed);
-    ytPlayerRef.current?.setVolume(volume, isMuted || volume === 0);
-  }, [mediaMode, ytReady, playbackSpeed, volume, isMuted]);
-
-  useEffect(() => {
     if (mediaMode !== 'video' || !isPlaying) return;
     let rafId = 0;
     let lastRawYt = -1;
     let anchorYt = 0;
     let anchorWall = performance.now();
+    let lastCommitWall = 0;
+    let lastCommittedIdx = -2;
+
+    const findCueIndex = (tSec: number) => {
+      for (let i = practiceSet.items.length - 1; i >= 0; i--) {
+        if (tSec >= practiceSet.items[i].startTime) return i;
+      }
+      return -1;
+    };
 
     const tick = () => {
       const player = ytPlayerRef.current;
@@ -158,18 +199,32 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
         anchorWall = nowMs;
       }
       const nextDuration = player.getDuration();
-      const effectiveDuration = nextDuration > 0 ? nextDuration : duration;
-      if (nextDuration > 0) setDuration(nextDuration);
+      const effectiveDuration = nextDuration > 0 ? nextDuration : durationRef.current;
+      if (nextDuration > 0 && Math.abs(nextDuration - durationRef.current) > 0.5) {
+        durationRef.current = nextDuration;
+        setDuration(nextDuration);
+      }
       const smoothNow = anchorYt + ((nowMs - anchorWall) / 1000) * playbackSpeed;
       const clamped = effectiveDuration > 0
         ? Math.min(effectiveDuration, Math.max(0, smoothNow))
         : Math.max(0, smoothNow);
-      setCurrentTime(clamped);
+
+      const fill = progressFillRef.current;
+      if (fill && effectiveDuration > 0) {
+        fill.style.width = `${Math.min(100, Math.max(0, (clamped / effectiveDuration) * 100))}%`;
+      }
+
+      const cueIdx = findCueIndex(clamped);
+      if (cueIdx !== lastCommittedIdx || nowMs - lastCommitWall >= 200) {
+        lastCommittedIdx = cueIdx;
+        lastCommitWall = nowMs;
+        setCurrentTime(clamped);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [mediaMode, isPlaying, playbackSpeed, duration]);
+  }, [mediaMode, isPlaying, playbackSpeed, practiceSet.items]);
 
   useEffect(() => {
     return () => {
@@ -211,6 +266,10 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   }, [mediaMode, isPlaying, ytReady, t]);
 
   const handleSeek = useCallback((time: number) => {
+    const dur = durationRef.current;
+    if (progressFillRef.current && dur > 0) {
+      progressFillRef.current.style.width = `${Math.min(100, Math.max(0, (time / dur) * 100))}%`;
+    }
     if (mediaMode === 'video') {
       const player = ytPlayerRef.current;
       if (!player) return;
@@ -442,6 +501,7 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
         mediaMode={mediaMode}
         canSwitchMedia={Boolean(videoId && hasLocalAudio)}
         mediaNode={mediaNode}
+        progressFillRef={progressFillRef}
         onTogglePlayback={handleTogglePlayback}
         onSeek={handleSeek}
         onPrevLine={handlePrevLine}

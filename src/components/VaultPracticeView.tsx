@@ -29,6 +29,29 @@ import type { HodoiSession } from '../services/hodoiAuth';
 import { enqueueActivity, flushActivityQueue, newCompletionId } from '../services/activitySync';
 import { useI18n } from '../i18n';
 
+const readStoredBool = (key: string, fallback: boolean): boolean => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Ignore storage failures.
+  }
+  return fallback;
+};
+
+const readStoredNumber = (key: string, fallback: number, min: number, max: number): number => {
+  try {
+    const parsed = parseFloat(localStorage.getItem(key) || '');
+    if (Number.isFinite(parsed)) return Math.min(max, Math.max(min, parsed));
+  } catch {
+    // Ignore storage failures.
+  }
+  return fallback;
+};
+
+const DRAFT_SAVE_DEBOUNCE_MS = 3500;
+
 interface VaultPracticeViewProps {
   practiceSet: PracticeSet;
   mediaUrl: string | null;
@@ -227,12 +250,28 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const [practiceItemRevealed, setPracticeItemRevealed] = useState(new Set<number>());
   const [showAudioSettings, setShowAudioSettings] = useState(false);
 
-  const [isMuted, setIsMuted] = useState(() => JSON.parse(localStorage.getItem('dictation-isMuted') || 'false'));
-  const [volume, setVolume] = useState(() => parseFloat(localStorage.getItem('dictation-volume') || '1'));
-  const [volumeBoost, setVolumeBoost] = useState(() => parseFloat(localStorage.getItem('dictation-volumeBoost') || '1'));
-  const [playbackSpeed, setPlaybackSpeed] = useState(() => parseFloat(localStorage.getItem('dictation-playbackSpeed') || '1'));
-  const [correctSound, setCorrectSound] = useState<CorrectSoundName>(() => (localStorage.getItem('dictation-correctSound') as CorrectSoundName) || 'chime');
-  const [incorrectSound, setIncorrectSound] = useState<IncorrectSoundName>(() => (localStorage.getItem('dictation-incorrectSound') as IncorrectSoundName) || 'buzz');
+  const [isMuted, setIsMuted] = useState(() => readStoredBool('dictation-isMuted', false));
+  const [volume, setVolume] = useState(() => readStoredNumber('dictation-volume', 1, 0, 1));
+  const [volumeBoost, setVolumeBoost] = useState(() => readStoredNumber('dictation-volumeBoost', 1, 1, 2));
+  const [playbackSpeed, setPlaybackSpeed] = useState(() => readStoredNumber('dictation-playbackSpeed', 1, 0.5, 2));
+  const [correctSound, setCorrectSound] = useState<CorrectSoundName>(() => {
+    try {
+      const saved = localStorage.getItem('dictation-correctSound') as CorrectSoundName | null;
+      if (saved && saved in correctSoundOptions) return saved;
+    } catch {
+      // Ignore storage failures.
+    }
+    return 'chime';
+  });
+  const [incorrectSound, setIncorrectSound] = useState<IncorrectSoundName>(() => {
+    try {
+      const saved = localStorage.getItem('dictation-incorrectSound') as IncorrectSoundName | null;
+      if (saved && saved in incorrectSoundOptions) return saved;
+    } catch {
+      // Ignore storage failures.
+    }
+    return 'buzz';
+  });
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [segmentTime, setSegmentTime] = useState(0);
@@ -245,10 +284,18 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const gainNodeRef = useRef<GainNode | null>(null);
   const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
+  const progressFillRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const cueListRef = useRef<HTMLDivElement>(null);
   const playRequestRef = useRef(0);
   const ytSeekPendingRef = useRef<{ until: number; target: number } | null>(null);
+  const draftSaveTimerRef = useRef<number | null>(null);
+  const pendingDraftMetaRef = useRef<VaultMetadata | null>(null);
+  const lastSavedDraftSigRef = useRef<string>(
+    initialDraft
+      ? `${initialDraft.current_index}|${initialDraft.hints_used}|${initialDraft.answered_indices.join(',')}`
+      : ''
+  );
 
   const currentItem = practiceSet.items[currentIndex];
   const isEnglishMode = practiceSet.language === 'english';
@@ -288,11 +335,36 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     onUpdateVaultMetadata,
   };
 
-  const persistDraft = useCallback((overrides?: {
-    currentIndex?: number;
-    answeredCorrectly?: Set<number>;
-    hintsUsed?: number;
-  }) => {
+  const cancelPendingDraftWrite = useCallback(() => {
+    if (draftSaveTimerRef.current !== null) {
+      window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    pendingDraftMetaRef.current = null;
+  }, []);
+
+  const flushPendingDraftWrite = useCallback(() => {
+    if (draftSaveTimerRef.current !== null) {
+      window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    const pending = pendingDraftMetaRef.current;
+    if (!pending) return;
+    pendingDraftMetaRef.current = null;
+    const context = draftContextRef.current;
+    VaultService.saveVaultMetadata(context.vaultHandle, pending).catch((error) => {
+      console.error('Error saving dictation draft:', error);
+    });
+  }, []);
+
+  const persistDraft = useCallback((
+    overrides?: {
+      currentIndex?: number;
+      answeredCorrectly?: Set<number>;
+      hintsUsed?: number;
+    },
+    immediate = false
+  ) => {
     const state = draftStateRef.current;
     if (state.isFinished) return;
 
@@ -300,6 +372,12 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     const nextAnswered = overrides?.answeredCorrectly ?? state.answeredCorrectly;
     const nextHints = overrides?.hintsUsed ?? state.hintsUsed;
     if (!(nextIndex > 0 || nextAnswered.size > 0 || nextHints > 0)) return;
+
+    const sortedAnswered = Array.from(nextAnswered).sort((a, b) => a - b);
+    const sig = `${nextIndex}|${nextHints}|${sortedAnswered.join(',')}`;
+    if (sig === lastSavedDraftSigRef.current && !pendingDraftMetaRef.current) {
+      return;
+    }
 
     const context = draftContextRef.current;
     const liveSegment = isTrackingTime.current && practiceStartTime.current
@@ -309,7 +387,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     const updated = VaultService.updateItemDraft(state.vaultMetadata, context.itemId, {
       current_index: nextIndex,
       total_blocks: context.totalBlocks,
-      answered_indices: Array.from(nextAnswered).sort((a, b) => a - b),
+      answered_indices: sortedAnswered,
       hints_used: nextHints,
       accumulated_time_sec: elapsedSec,
       updated_at: new Date().toISOString(),
@@ -322,16 +400,28 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
       hintsUsed: nextHints,
       vaultMetadata: updated,
     };
+    lastSavedDraftSigRef.current = sig;
     context.onUpdateVaultMetadata(updated);
-    VaultService.saveVaultMetadata(context.vaultHandle, updated).catch((error) => {
-      console.error('Error saving dictation draft:', error);
-    });
-  }, []);
+    pendingDraftMetaRef.current = updated;
+
+    if (immediate) {
+      flushPendingDraftWrite();
+      return;
+    }
+
+    if (draftSaveTimerRef.current !== null) {
+      window.clearTimeout(draftSaveTimerRef.current);
+    }
+    draftSaveTimerRef.current = window.setTimeout(() => {
+      flushPendingDraftWrite();
+    }, DRAFT_SAVE_DEBOUNCE_MS);
+  }, [flushPendingDraftWrite]);
 
   useEffect(() => {
     if (!startFresh || !vaultItem.draft) return;
     const updated = VaultService.clearItemDraft(vaultMetadata, vaultItem.id);
     if (updated === vaultMetadata) return;
+    lastSavedDraftSigRef.current = '';
     onUpdateVaultMetadata(updated);
     VaultService.saveVaultMetadata(vaultHandle, updated).catch((error) => {
       console.error('Error clearing dictation draft:', error);
@@ -339,13 +429,14 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   }, []);
 
   useEffect(() => {
-    const handleBeforeUnload = () => persistDraft();
+    const handleBeforeUnload = () => persistDraft(undefined, true);
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      persistDraft();
+      persistDraft(undefined, true);
+      flushPendingDraftWrite();
     };
-  }, [persistDraft]);
+  }, [persistDraft, flushPendingDraftWrite]);
 
   const startTimeTracking = useCallback(() => {
     if (isTrackingTime.current) return;
@@ -399,10 +490,24 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   }, [startTimeTracking, stopTimeTracking, isFinished]);
 
   useEffect(() => {
-    localStorage.setItem('dictation-isMuted', JSON.stringify(isMuted));
-    localStorage.setItem('dictation-volume', volume.toString());
-    localStorage.setItem('dictation-volumeBoost', volumeBoost.toString());
-    localStorage.setItem('dictation-playbackSpeed', playbackSpeed.toString());
+    const timer = window.setTimeout(() => {
+      try {
+        const pairs: Array<[string, string]> = [
+          ['dictation-isMuted', JSON.stringify(isMuted)],
+          ['dictation-volume', volume.toString()],
+          ['dictation-volumeBoost', volumeBoost.toString()],
+          ['dictation-playbackSpeed', playbackSpeed.toString()],
+        ];
+        for (const [key, value] of pairs) {
+          if (localStorage.getItem(key) !== value) {
+            localStorage.setItem(key, value);
+          }
+        }
+      } catch {
+        // Ignore storage failures.
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [isMuted, volume, volumeBoost, playbackSpeed]);
 
   useEffect(() => {
@@ -436,12 +541,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     media.muted = false;
     media.playbackRate = playbackSpeed;
   }, [isMuted, volume, volumeBoost, playbackSpeed, isMediaReady]);
-
-  useEffect(() => {
-    if (mediaMode !== 'video' || !ytReady) return;
-    ytPlayerRef.current?.setPlaybackRate(playbackSpeed);
-    ytPlayerRef.current?.setVolume(volume, isMuted || volume === 0);
-  }, [mediaMode, ytReady, playbackSpeed, volume, isMuted]);
 
   useEffect(() => {
     return () => {
@@ -495,6 +594,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
   const playCurrentSegment = useCallback(() => {
     if (!currentItem) return;
+    if (progressFillRef.current) progressFillRef.current.style.width = '0%';
     setSegmentTime(0);
     if (mediaMode === 'video') {
       if (!videoId) return;
@@ -570,6 +670,20 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     let lastRawYt = -1;
     let anchorYt = currentItem.startTime;
     let anchorWall = performance.now();
+    let lastRenderedTenth = -1;
+
+    const updateProgressDisplay = (elapsed: number, totalDuration: number, force = false) => {
+      const fill = progressFillRef.current;
+      if (fill && totalDuration > 0) {
+        const pct = Math.min(100, Math.max(0, (elapsed / totalDuration) * 100));
+        fill.style.width = `${pct}%`;
+      }
+      const tenth = Math.floor(elapsed * 10);
+      if (force || tenth !== lastRenderedTenth) {
+        lastRenderedTenth = tenth;
+        setSegmentTime(elapsed);
+      }
+    };
 
     const tick = () => {
       const startTime = currentItem.startTime;
@@ -611,13 +725,14 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           anchorYt = rawNow;
           anchorWall = nowMs;
         }
+        const totalDur = Math.max(0, endTime - startTime);
         const smoothNow = anchorYt + ((nowMs - anchorWall) / 1000) * playbackSpeed;
         const effectiveNow = Math.min(endTime, Math.max(rawNow, smoothNow));
-        const elapsed = Math.max(0, Math.min(endTime - startTime, effectiveNow - startTime));
-        setSegmentTime(elapsed);
+        const elapsed = Math.max(0, Math.min(totalDur, effectiveNow - startTime));
+        updateProgressDisplay(elapsed, totalDur);
 
         if (rawNow >= stopAt || (rawNow >= startTime - 0.25 && effectiveNow >= stopAt)) {
-          setSegmentTime(Math.max(0, endTime - startTime));
+          updateProgressDisplay(totalDur, totalDur, true);
           player.pause();
           return;
         }
@@ -638,12 +753,13 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         return;
       }
 
-      const elapsed = Math.max(0, Math.min(endTime - startTime, media.currentTime - startTime));
-      setSegmentTime(elapsed);
+      const totalDur = Math.max(0, endTime - startTime);
+      const elapsed = Math.max(0, Math.min(totalDur, media.currentTime - startTime));
+      updateProgressDisplay(elapsed, totalDur);
 
       const stopAt = endTime - startTime > 0.15 ? endTime - 0.02 : endTime;
       if (media.currentTime >= stopAt) {
-        setSegmentTime(Math.max(0, endTime - startTime));
+        updateProgressDisplay(totalDur, totalDur, true);
         media.pause();
         return;
       }
@@ -707,6 +823,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     if (mediaMode === 'video') {
       if (!ytPlayerRef.current || !ytReady) return;
       ytPlayerRef.current.seekTo(newTime);
+      if (progressFillRef.current) progressFillRef.current.style.width = `${percentage * 100}%`;
       setSegmentTime(percentage * segmentDuration);
       return;
     }
@@ -714,6 +831,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     const media = mediaRef.current;
     if (!media) return;
     media.currentTime = newTime;
+    if (progressFillRef.current) progressFillRef.current.style.width = `${percentage * 100}%`;
     setSegmentTime(percentage * segmentDuration);
   };
 
@@ -772,6 +890,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
   const handleFinishPractice = useCallback(async () => {
     if (!practiceSessionStartTime.current || isFinished || draftStateRef.current.isFinished) return;
+    cancelPendingDraftWrite();
     draftStateRef.current = { ...draftStateRef.current, isFinished: true };
 
     ytPlayerRef.current?.pause();
@@ -868,10 +987,13 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     if (mediaRef.current) mediaRef.current.pause();
     ytPlayerRef.current?.pause();
     setIsPlaying(false);
+    if (progressFillRef.current) progressFillRef.current.style.width = '0%';
     setSegmentTime(0);
   };
 
   const handleStartOver = () => {
+    cancelPendingDraftWrite();
+    lastSavedDraftSigRef.current = '';
     const currentMetadata = draftStateRef.current.vaultMetadata;
     const updated = VaultService.clearItemDraft(currentMetadata, vaultItem.id);
     if (updated !== currentMetadata) {
@@ -985,13 +1107,13 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   };
 
   const handleLeavePractice = () => {
-    persistDraft();
+    persistDraft(undefined, true);
     pauseMedia();
     onReset();
   };
 
   const handleSwitchToListen = () => {
-    persistDraft();
+    persistDraft(undefined, true);
     pauseMedia();
     onSwitchToListen();
   };
@@ -1090,6 +1212,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         aria-valuenow={segmentTime}
       >
         <div
+          ref={progressFillRef}
           className="h-full bg-brand-accent rounded-full relative"
           style={{ width: `${segmentDuration > 0 ? Math.min(100, Math.max(0, (segmentTime / segmentDuration) * 100)) : 0}%` }}
         >

@@ -1,15 +1,42 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Window};
 use url::Url;
 
-use crate::ai_translate;
+use crate::{ai_translate, storage};
 
 const ANDROID_USER_AGENT: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14)";
 const PLAYER_ENDPOINT: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+const HTTP_CONNECT_TIMEOUT_SECS: u64 = 10;
+const HTTP_REQUEST_TIMEOUT_SECS: u64 = 30;
+const MAX_PLAYER_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
+const MAX_CAPTION_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
 const NO_CAPTIONS_ERROR: &str = "This YouTube video has no English or Chinese subtitles/captions available. Choose a video with captions (CC) or add an .srt file manually.";
+static YT_IMPORT_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+struct ImportInFlightGuard;
+
+impl ImportInFlightGuard {
+    fn acquire() -> Result<Self, String> {
+        if YT_IMPORT_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("Another YouTube import is already in progress. Please wait for it to finish.".to_string());
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for ImportInFlightGuard {
+    fn drop(&mut self) {
+        YT_IMPORT_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YoutubeImportResult {
@@ -85,25 +112,6 @@ pub(crate) fn validate_vault_folder_name(name: &str) -> Result<String, String> {
         return Err("Vault name contains characters that are not allowed in folder names.".to_string());
     }
     Ok(trimmed.to_string())
-}
-
-#[tauri::command]
-pub fn create_empty_vault(parent_dir: String, vault_name: String) -> Result<String, String> {
-    let clean_name = validate_vault_folder_name(&vault_name)?;
-    let parent_meta = std::fs::metadata(&parent_dir)
-        .map_err(|e| format!("Parent folder does not exist or cannot be read: {e}"))?;
-    if !parent_meta.is_dir() {
-        return Err("Selected parent location is not a folder.".to_string());
-    }
-    let vault_dir = PathBuf::from(&parent_dir).join(&clean_name);
-    if vault_dir.exists() {
-        return Err(format!(
-            "A folder named \"{clean_name}\" already exists in that location. Choose another name or use Open Existing Folder."
-        ));
-    }
-    std::fs::create_dir(&vault_dir)
-        .map_err(|e| format!("Failed to create vault folder: {e}"))?;
-    Ok(vault_dir.to_string_lossy().into_owned())
 }
 
 pub(crate) fn is_valid_video_id(id: &str) -> bool {
@@ -922,6 +930,54 @@ fn emit_progress(window: &Window, stage: &str, message: impl Into<String>) {
     );
 }
 
+fn is_allowed_youtube_caption_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(trimmed) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    if parsed.port().is_some_and(|port| port != 443) {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "googlevideo.com"
+        || host.ends_with(".googlevideo.com")
+}
+
+async fn read_response_text_limited(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<String, String> {
+    if let Some(len) = response.content_length() {
+        if len > max_bytes as u64 {
+            return Err(format!("{label} exceeded maximum allowed response size."));
+        }
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("Failed to read {label}: {e}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("{label} exceeded maximum allowed response size."));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    String::from_utf8(buf).map_err(|e| format!("{label} was not valid UTF-8: {e}"))
+}
+
 #[tauri::command]
 pub async fn import_youtube_to_vault(
     app: AppHandle,
@@ -931,20 +987,17 @@ pub async fn import_youtube_to_vault(
     lang_pref: String,
     translate_lang: Option<String>,
 ) -> Result<YoutubeImportResult, String> {
+    let _in_flight = ImportInFlightGuard::acquire()?;
     let video_id = extract_youtube_video_id(&url).ok_or_else(|| {
         "Invalid YouTube video URL. Please paste a single YouTube video link.".to_string()
     })?;
 
-    let vault_path = PathBuf::from(&vault_dir);
-    let vault_meta = tokio::fs::metadata(&vault_path)
-        .await
-        .map_err(|e| format!("Vault folder is not accessible: {e}"))?;
-    if !vault_meta.is_dir() {
-        return Err(format!("Vault path is not a directory: {vault_dir}"));
-    }
+    let vault_path = storage::ensure_managed_vault_dir(&app, &PathBuf::from(&vault_dir))?;
 
     emit_progress(&window, "fetching_info", "Fetching video information...");
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(HTTP_CONNECT_TIMEOUT_SECS))
+        .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
 
@@ -962,6 +1015,7 @@ pub async fn import_youtube_to_vault(
 
     let player_response = client
         .post(PLAYER_ENDPOINT)
+        .timeout(Duration::from_secs(HTTP_REQUEST_TIMEOUT_SECS))
         .header("User-Agent", ANDROID_USER_AGENT)
         .json(&payload)
         .send()
@@ -973,9 +1027,13 @@ pub async fn import_youtube_to_vault(
             player_response.status()
         ));
     }
-    let player: Value = player_response
-        .json()
-        .await
+    let player_text = read_response_text_limited(
+        player_response,
+        MAX_PLAYER_RESPONSE_BYTES,
+        "YouTube video information",
+    )
+    .await?;
+    let player: Value = serde_json::from_str(&player_text)
         .map_err(|e| format!("Failed to parse YouTube video information: {e}"))?;
 
     if let Some(status) = player
@@ -1019,10 +1077,14 @@ pub async fn import_youtube_to_vault(
 
     let selected =
         select_caption_track(tracks, &lang_pref, default_lang).ok_or_else(|| NO_CAPTIONS_ERROR.to_string())?;
+    if !is_allowed_youtube_caption_url(&selected.base_url) {
+        return Err("Refused to fetch subtitles from an untrusted caption URL.".to_string());
+    }
 
     emit_progress(&window, "downloading_subtitles", "Downloading subtitles...");
     let caption_response = client
         .get(&selected.base_url)
+        .timeout(Duration::from_secs(HTTP_REQUEST_TIMEOUT_SECS))
         .header("User-Agent", ANDROID_USER_AGENT)
         .send()
         .await
@@ -1033,10 +1095,12 @@ pub async fn import_youtube_to_vault(
             caption_response.status()
         ));
     }
-    let raw_captions = caption_response
-        .text()
-        .await
-        .map_err(|e| format!("Failed to read YouTube subtitles: {e}"))?;
+    let raw_captions = read_response_text_limited(
+        caption_response,
+        MAX_CAPTION_RESPONSE_BYTES,
+        "YouTube subtitles",
+    )
+    .await?;
     if raw_captions.trim().is_empty() {
         return Err("YouTube returned an empty subtitle file.".to_string());
     }
@@ -1057,20 +1121,29 @@ pub async fn import_youtube_to_vault(
     if let Some(lang) = requested_translation {
         if let Some(track) = pick_track(tracks, lang, false).or_else(|| pick_track(tracks, lang, true))
         {
-            if let Ok(response) = client
-                .get(&track.base_url)
-                .header("User-Agent", ANDROID_USER_AGENT)
-                .send()
-                .await
-            {
-                if response.status().is_success() {
-                    if let Ok(raw_translation) = response.text().await {
-                        if let Ok(translated_cues) = caption_body_to_cues(&raw_translation) {
-                            let merged = merge_translated_cues(&primary_cues, &translated_cues);
-                            if merged.iter().any(|cue| cue.lines.len() > 1) {
-                                primary_cues = merged;
-                                translated_language = Some(lang.to_string());
-                                translation_source = Some("youtube".to_string());
+            if is_allowed_youtube_caption_url(&track.base_url) {
+                if let Ok(response) = client
+                    .get(&track.base_url)
+                    .timeout(Duration::from_secs(HTTP_REQUEST_TIMEOUT_SECS))
+                    .header("User-Agent", ANDROID_USER_AGENT)
+                    .send()
+                    .await
+                {
+                    if response.status().is_success() {
+                        if let Ok(raw_translation) = read_response_text_limited(
+                            response,
+                            MAX_CAPTION_RESPONSE_BYTES,
+                            "YouTube translated subtitles",
+                        )
+                        .await
+                        {
+                            if let Ok(translated_cues) = caption_body_to_cues(&raw_translation) {
+                                let merged = merge_translated_cues(&primary_cues, &translated_cues);
+                                if merged.iter().any(|cue| cue.lines.len() > 1) {
+                                    primary_cues = merged;
+                                    translated_language = Some(lang.to_string());
+                                    translation_source = Some("youtube".to_string());
+                                }
                             }
                         }
                     }
@@ -1162,7 +1235,9 @@ fn validate_relative_filename(name: &str) -> Result<&str, String> {
         || name == "meta_vault.json"
         || name.contains('/')
         || name.contains('\\')
+        || name.contains(':')
         || name.chars().any(char::is_control)
+        || !(storage::is_subtitle_file(name) || storage::is_audio_file(name))
     {
         return Err(format!("Invalid filename: {name}"));
     }
@@ -1170,30 +1245,37 @@ fn validate_relative_filename(name: &str) -> Result<&str, String> {
 }
 
 #[tauri::command]
-pub fn delete_vault_item_files(
+pub async fn delete_vault_item_files(
+    app: AppHandle,
     vault_dir: String,
     filenames: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    let vault_path = PathBuf::from(&vault_dir);
-    let vault_meta = std::fs::metadata(&vault_path)
-        .map_err(|e| format!("Vault folder is not accessible: {e}"))?;
-    if !vault_meta.is_dir() {
-        return Err(format!("Vault path is not a directory: {vault_dir}"));
-    }
-
-    let mut deleted = Vec::new();
-    for name in filenames {
-        let clean = validate_relative_filename(&name)?;
-        let path = vault_path.join(clean);
-        if path.is_file() {
-            match std::fs::remove_file(&path) {
-                Ok(()) => deleted.push(clean.to_string()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("Failed to delete {clean}: {error}")),
+    let vault_path = storage::ensure_managed_vault_dir(&app, &PathBuf::from(&vault_dir))?;
+    tokio::task::spawn_blocking(move || {
+        let mut deleted = Vec::new();
+        for name in filenames {
+            let clean = validate_relative_filename(&name)?;
+            let path = vault_path.join(clean);
+            let meta = match std::fs::symlink_metadata(&path) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(format!("Failed to inspect {clean}: {error}")),
+            };
+            if meta.file_type().is_symlink() {
+                return Err(format!("Refused to delete symbolic link: {clean}"));
+            }
+            if meta.is_file() {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => deleted.push(clean.to_string()),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(format!("Failed to delete {clean}: {error}")),
+                }
             }
         }
-    }
-    Ok(deleted)
+        Ok(deleted)
+    })
+    .await
+    .map_err(|e| format!("Failed to delete vault item files: {e}"))?
 }
 
 #[cfg(test)]
@@ -1489,10 +1571,44 @@ a test
     fn validates_relative_filenames() {
         assert_eq!(validate_relative_filename("lesson-01.srt").unwrap(), "lesson-01.srt");
         assert_eq!(validate_relative_filename("01-01.mp3").unwrap(), "01-01.mp3");
-        for invalid in ["", ".", "..", "../secret", "sub/file.srt", "meta_vault.json", "a\\b"] {
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "../secret",
+            "sub/file.srt",
+            "meta_vault.json",
+            "a\\b",
+            "notes.txt",
+            "payload.exe",
+            "C:lesson.srt",
+        ] {
             assert!(
                 validate_relative_filename(invalid).is_err(),
                 "expected invalid filename: {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_youtube_caption_urls() {
+        assert!(is_allowed_youtube_caption_url(
+            "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en"
+        ));
+        assert!(is_allowed_youtube_caption_url(
+            "https://rr1---sn.googlevideo.com/timedtext?id=1"
+        ));
+        for blocked in [
+            "http://www.youtube.com/api/timedtext",
+            "https://evil.com/api/timedtext",
+            "https://youtube.com.evil.com/timedtext",
+            "https://user:pass@www.youtube.com/api/timedtext",
+            "https://www.youtube.com:8443/api/timedtext",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                !is_allowed_youtube_caption_url(blocked),
+                "expected blocked caption URL: {blocked:?}"
             );
         }
     }

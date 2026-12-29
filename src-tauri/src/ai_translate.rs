@@ -98,7 +98,19 @@ fn save_stored_config(app: &AppHandle, config: &AiTranslationStoredConfig) -> Re
     }
     let text = serde_json::to_string_pretty(config)
         .map_err(|e| format!("Failed to serialize AI translation config: {e}"))?;
-    fs::write(&path, text).map_err(|e| format!("Failed to save AI translation config: {e}"))
+    let tmp_path = path.with_file_name(format!(".{CONFIG_FILE_NAME}.tmp.{}", std::process::id()));
+    fs::write(&tmp_path, text.as_bytes())
+        .map_err(|e| format!("Failed to write temporary AI translation config: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+    }
+    if let Err(err) = fs::rename(&tmp_path, &path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to save AI translation config: {err}"));
+    }
+    Ok(())
 }
 
 fn now_iso() -> String {
@@ -159,6 +171,11 @@ fn provider_default_model(provider: &str) -> Option<&'static str> {
     }
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let lowered = host.to_ascii_lowercase();
+    matches!(lowered.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]")
+}
+
 fn resolve_provider_endpoint_and_model(
     provider: &str,
     base_url: &str,
@@ -192,9 +209,25 @@ fn resolve_provider_endpoint_and_model(
         "custom" => {
             let trimmed_url = base_url.trim().trim_end_matches('/');
             let parsed = Url::parse(trimmed_url)
-                .map_err(|_| "Custom base URL must be a valid http:// or https:// URL.".to_string())?;
-            if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-                return Err("Custom base URL must start with http:// or https://.".to_string());
+                .map_err(|_| "Custom base URL must be a valid https:// URL (or http://localhost).".to_string())?;
+            if !parsed.username().is_empty() || parsed.password().is_some() {
+                return Err("Custom base URL cannot contain embedded credentials.".to_string());
+            }
+            let Some(host) = parsed.host_str() else {
+                return Err("Custom base URL must include a valid host.".to_string());
+            };
+            match parsed.scheme() {
+                "https" => {}
+                "http" if is_loopback_host(host) => {}
+                "http" => {
+                    return Err(
+                        "Custom base URL must use https:// for remote servers (http:// is allowed only for localhost)."
+                            .to_string(),
+                    );
+                }
+                _ => {
+                    return Err("Custom base URL must start with https:// (or http://localhost).".to_string());
+                }
             }
             if trimmed_model.is_empty() {
                 return Err("Model is required for the custom provider.".to_string());
@@ -549,7 +582,8 @@ async fn request_translation(
             .header("X-Title", "HODOI Dictation");
     }
 
-    let response = request.send().await.map_err(|e| TranslationError {
+    const MAX_AI_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
+    let mut response = request.send().await.map_err(|e| TranslationError {
         message: format!("AI translation request failed: {e}"),
         retryable: true,
     })?;
@@ -560,8 +594,29 @@ async fn request_translation(
             retryable: is_retryable_status(status.as_u16()),
         });
     }
-    let text = response.text().await.map_err(|e| TranslationError {
+    if let Some(len) = response.content_length() {
+        if len > MAX_AI_RESPONSE_BYTES as u64 {
+            return Err(TranslationError {
+                message: "AI translation response exceeded maximum allowed size.".to_string(),
+                retryable: false,
+            });
+        }
+    }
+    let mut body_bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| TranslationError {
         message: format!("Failed to read AI translation response: {e}"),
+        retryable: true,
+    })? {
+        if body_bytes.len().saturating_add(chunk.len()) > MAX_AI_RESPONSE_BYTES {
+            return Err(TranslationError {
+                message: "AI translation response exceeded maximum allowed size.".to_string(),
+                retryable: false,
+            });
+        }
+        body_bytes.extend_from_slice(&chunk);
+    }
+    let text = String::from_utf8(body_bytes).map_err(|e| TranslationError {
+        message: format!("AI translation response was not valid UTF-8: {e}"),
         retryable: true,
     })?;
     let payload: Value = serde_json::from_str(&text).map_err(|e| TranslationError {
@@ -766,6 +821,8 @@ async fn test_config_inner(config: &AiTranslationStoredConfig) -> Result<String,
         return Err("API key is required for this provider.".to_string());
     }
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::limited(5))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
     let sample_lines = vec!["Hello, welcome to HODOI Dictation.".to_string()];
@@ -857,6 +914,8 @@ mod tests {
         assert_eq!(model, "local-model");
 
         assert!(resolve_provider_endpoint_and_model("custom", "https://example.com/v1", "").is_err());
+        assert!(resolve_provider_endpoint_and_model("custom", "http://example.com/v1", "m").is_err());
+        assert!(resolve_provider_endpoint_and_model("custom", "https://user:pass@example.com/v1", "m").is_err());
         assert!(resolve_provider_endpoint_and_model("custom", "file:///tmp/model", "m").is_err());
         assert!(resolve_provider_endpoint_and_model("custom", "javascript:alert(1)", "m").is_err());
         assert!(resolve_provider_endpoint_and_model("none", "", "").is_err());

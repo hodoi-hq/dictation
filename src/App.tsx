@@ -58,6 +58,10 @@ const App: React.FC = () => {
   const [vaultMetadata, setVaultMetadata] = useState<VaultMetadata | null>(null);
   const [vaultItem, setVaultItem] = useState<VaultItem | null>(null);
   const [vaultHandle, setVaultHandle] = useState<VaultHandle | null>(null);
+  const mediaUrlRef = useRef<string | null>(null);
+  const vaultSelectReqRef = useRef(0);
+
+  mediaUrlRef.current = mediaUrl;
 
   const [session, setSession] = useState<HodoiSession | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
@@ -126,10 +130,49 @@ const App: React.FC = () => {
   }, []);
 
   const revokeMediaUrl = useCallback(() => {
-    if (mediaUrl && mediaUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(mediaUrl);
+    const current = mediaUrlRef.current;
+    if (current && current.startsWith('blob:')) {
+      URL.revokeObjectURL(current);
+      mediaUrlRef.current = null;
     }
-  }, [mediaUrl]);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      const current = mediaUrlRef.current;
+      if (current && current.startsWith('blob:')) {
+        URL.revokeObjectURL(current);
+        mediaUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const syncManagedVaultSummary = useCallback((metadata: VaultMetadata) => {
+    const completedItems = metadata.items.filter((item) => item.status === 'completed').length;
+    setManagedVaults((prev) => {
+      let matched = false;
+      const next = prev.map((entry) => {
+        if (entry.folderPath !== metadata.folder_path) return entry;
+        matched = true;
+        if (
+          entry.displayName === metadata.folder_display_name &&
+          entry.totalItems === metadata.items.length &&
+          entry.completedItems === completedItems &&
+          entry.lastUsed === metadata.updated_at
+        ) {
+          return entry;
+        }
+        return {
+          ...entry,
+          displayName: metadata.folder_display_name,
+          totalItems: metadata.items.length,
+          completedItems,
+          lastUsed: metadata.updated_at,
+        };
+      });
+      return matched ? next : prev;
+    });
+  }, []);
 
   useEffect(() => {
     if (autoOpenedRef.current) return;
@@ -192,21 +235,21 @@ const App: React.FC = () => {
       setView('vault_library');
       return;
     }
+    const reqId = ++vaultSelectReqRef.current;
     const handle = VaultService.openFolderByPath(vault.folderPath);
     VaultService.rescanVault(handle)
       .then((metadata) => {
+        if (vaultSelectReqRef.current !== reqId) return;
         handleVaultSelected(metadata, handle);
-        void refreshManagedVaults().catch((error) => console.error('Failed to refresh vaults:', error));
+        syncManagedVaultSummary(metadata);
       })
       .catch((error) => console.error('Failed to open vault:', error));
   };
 
-  const handleUpdateVaultMetadata = (updatedMetadata: VaultMetadata) => {
+  const handleUpdateVaultMetadata = useCallback((updatedMetadata: VaultMetadata) => {
     setVaultMetadata(updatedMetadata);
-    void refreshManagedVaults().catch((error) => {
-      console.error('Failed to refresh managed vaults:', error);
-    });
-  };
+    syncManagedVaultSummary(updatedMetadata);
+  }, [syncManagedVaultSummary]);
 
   const resetToVaultPanel = () => {
     revokeMediaUrl();

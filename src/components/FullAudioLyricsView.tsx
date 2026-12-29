@@ -27,6 +27,7 @@ interface FullAudioLyricsViewProps {
   mediaMode: 'video' | 'audio';
   canSwitchMedia: boolean;
   mediaNode: React.ReactNode;
+  progressFillRef?: React.RefObject<HTMLDivElement | null>;
   onTogglePlayback: () => void;
   onSeek: (time: number) => void;
   onPrevLine: () => void;
@@ -64,6 +65,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
   mediaMode,
   canSwitchMedia,
   mediaNode,
+  progressFillRef,
   onTogglePlayback,
   onSeek,
   onPrevLine,
@@ -287,6 +289,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             aria-valuenow={currentTime}
           >
             <div
+              ref={progressFillRef}
               className="h-full bg-brand-accent rounded-full relative"
               style={{ width: `${progressPercentage}%` }}
             >

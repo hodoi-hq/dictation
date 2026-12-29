@@ -133,7 +133,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   }, [vaultHandle, metadata.folder_display_name, t]);
 
   const handleYoutubeImported = useCallback(async (result: YoutubeImportResult) => {
-    const rescanned = await VaultService.rescanVault(vaultHandle, metadata);
+    const rescanned = await VaultService.rescanVault(vaultHandle, metadata, { persist: false });
     const updatedMetadata = VaultService.upsertYoutubeItem(rescanned, {
       id: result.id,
       title: result.title,
@@ -167,6 +167,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
   const handleSaveDisplayName = useCallback(async () => {
     const trimmedName = displayName.trim();
+    if (!trimmedName) {
+      setDisplayName(metadata.folder_display_name);
+      setEditingDisplayName(false);
+      return;
+    }
+    if (trimmedName === metadata.folder_display_name) {
+      setEditingDisplayName(false);
+      return;
+    }
     const updatedMetadata = {
       ...metadata,
       folder_display_name: trimmedName,
@@ -184,13 +193,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   }, [metadata.folder_display_name]);
 
   const handleStartPracticeItem = useCallback(async (item: VaultItem, mode: 'dictation' | 'listen', startFresh = false) => {
+    let audioUrl: string | null = null;
     try {
       setLoadingItem(item.id);
       setLaunchingMode(mode);
-      const audioUrl = item.audio_file
+      const { items: srtItems, language } = await VaultService.parseSrtFile(vaultHandle, item.subtitle_file);
+      audioUrl = item.audio_file
         ? await VaultService.getFileUrl(vaultHandle, item.audio_file)
         : null;
-      const { items: srtItems, language } = await VaultService.parseSrtFile(vaultHandle, item.subtitle_file);
       const practiceSet: PracticeSet = {
         name: `${metadata.folder_display_name} - ${item.id}`,
         items: srtItems,
@@ -199,6 +209,9 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       setModePickerItem(null);
       onStartPractice(practiceSet, audioUrl, item, mode, startFresh);
     } catch (error) {
+      if (audioUrl && audioUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(audioUrl);
+      }
       console.error('Error starting practice:', error);
       setActionError(`${t('vaultPanel.startPracticeFailed')}: ${error instanceof Error ? error.message : t('common.unknownError')}`);
     } finally {
@@ -244,7 +257,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       closeYouTubeEditor();
     } catch (error) {
       console.error('Error saving YouTube URL:', error);
-      alert(t('vaultPanel.saveYoutubeFailed'));
+      setActionError(t('vaultPanel.saveYoutubeFailed'));
     }
   }, [tempYouTubeUrl, youTubeValidation, metadata, vaultHandle, onUpdateMetadata, closeYouTubeEditor, t]);
 
@@ -633,6 +646,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       alt=""
                       className="absolute inset-0 h-full w-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
                       loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/20 pointer-events-none" />
                     <span className={`pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-md ${statusBadgeClass}`}>
@@ -799,6 +814,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                     src={`https://i.ytimg.com/vi/${modePickerItem.youtube_video_id}/hqdefault.jpg`}
                     alt=""
                     className="absolute inset-0 h-full w-full object-cover"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
                   <>

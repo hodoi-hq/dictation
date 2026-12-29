@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { join } from '@tauri-apps/api/path';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { readDir, readFile, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import type {
   VaultMetadata,
@@ -21,6 +21,31 @@ import { calculateWER, calculateCER } from './metrics';
 export type VaultHandle =
   | { kind: 'tauri'; path: string; name: string }
   | { kind: 'browser'; handle: FileSystemDirectoryHandle; name: string };
+
+export interface StorageInfo {
+  vaults_dir: string;
+  default_vaults_dir: string;
+  is_custom: boolean;
+  vault_count: number;
+}
+
+export interface ManagedVaultSummary {
+  folder_path: string;
+  folder_name: string;
+  display_name: string;
+  total_items: number;
+  completed_items: number;
+  updated_at: string;
+}
+
+export interface ImportVaultResult {
+  folder_path: string;
+  folder_name: string;
+  display_name: string;
+  imported_files: number;
+  skipped_files: number;
+  has_manifest: boolean;
+}
 
 interface BrowserFileHandle {
   getFile(): Promise<File>;
@@ -58,6 +83,9 @@ const folderNameFromPath = (path: string): string => {
   const trimmed = path.replace(/[\\/]+$/, '');
   return trimmed.split(/[\\/]/).pop() || trimmed;
 };
+
+const safeSlug = (value: string): string =>
+  value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'vault';
 
 export class VaultService {
   private static readonly VAULT_METADATA_FILENAME = 'meta_vault.json';
@@ -111,6 +139,71 @@ export class VaultService {
     const selected = await open({ directory: true, multiple: false });
     const path = Array.isArray(selected) ? selected[0] : selected;
     return path || null;
+  }
+
+  static async getStorageInfo(): Promise<StorageInfo> {
+    return invoke<StorageInfo>('get_storage_info');
+  }
+
+  static async listManagedVaults(): Promise<ManagedVaultSummary[]> {
+    return invoke<ManagedVaultSummary[]>('list_managed_vaults');
+  }
+
+  static async createManagedVault(
+    vaultName: string
+  ): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
+    const path = await invoke<string>('create_managed_vault', { vaultName });
+    const handle = this.openFolderByPath(path);
+    const scanResult = await this.scanFolder(handle);
+    const metadata = await this.loadOrCreateVaultMetadata(handle, scanResult);
+    metadata.folder_display_name = vaultName.trim();
+    await this.saveVaultMetadata(handle, metadata);
+    this.addToRecentVaults(metadata);
+    return { metadata, handle };
+  }
+
+  static async deleteManagedVault(folderPath: string): Promise<void> {
+    await invoke('delete_managed_vault', { vaultDir: folderPath });
+    this.removeRecentVault(folderPath);
+  }
+
+  static async setVaultsDir(newDir: string, moveExisting: boolean): Promise<StorageInfo> {
+    return invoke<StorageInfo>('set_vaults_dir', { newDir, moveExisting });
+  }
+
+  static async openFolderInFileManager(path: string): Promise<void> {
+    await invoke('open_folder_in_file_manager', { path });
+  }
+
+  static async exportVaultZip(vaultDir: string, displayName: string): Promise<string | null> {
+    const destPath = await save({
+      defaultPath: `${safeSlug(displayName)}_vault.zip`,
+      filters: [{ name: 'HODOI Vault Archive', extensions: ['zip'] }]
+    });
+    if (!destPath) return null;
+    await invoke('export_vault_zip', { vaultDir, destZipPath: destPath });
+    return destPath;
+  }
+
+  static async importVaultZip(): Promise<{
+    result: ImportVaultResult;
+    metadata: VaultMetadata;
+    handle: VaultHandle;
+  } | null> {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'HODOI Vault Archive', extensions: ['zip'] }]
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    const result = await invoke<ImportVaultResult>('import_vault_zip', {
+      zipPath: selected,
+      desiredName: null
+    });
+    const handle = this.openFolderByPath(result.folder_path);
+    const metadata = await this.rescanVault(handle);
+    await this.saveVaultMetadata(handle, metadata);
+    return { result, metadata, handle };
   }
 
   /**

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PracticeSet, VaultMetadata, VaultItem } from './types';
-import VaultSelector from './components/VaultSelector';
 import VaultLibrary from './components/VaultLibrary';
 import VaultPanel from './components/VaultPanel';
 import VaultPracticeView from './components/VaultPracticeView';
@@ -15,8 +14,9 @@ import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
 import { isTauri } from './services/runtime';
 import { useI18n } from './i18n';
+import { ArrowUpTrayIcon } from './components/icons';
 
-type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice' | 'vault_listen' | 'guides' | 'settings' | 'account';
+type AppView = 'onboarding' | 'vault_library' | 'vault_panel' | 'vault_practice' | 'vault_listen' | 'guides' | 'settings' | 'account';
 
 const LANGUAGE_CHOICES = [
   { value: 'vi' as const, labelKey: 'lang.vietnamese' as const, subtitleKey: 'lang.vietnameseSubtitle' as const },
@@ -46,13 +46,15 @@ const App: React.FC = () => {
   const [youtubeUrl, setYoutubeUrl] = useState<string>('');
   const [heatmapKey, setHeatmapKey] = useState(0);
   const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [onboardingImporting, setOnboardingImporting] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const [onboardingName, setOnboardingName] = useState('');
-  const [onboardingParent, setOnboardingParent] = useState('');
   const [focusMode, setFocusMode] = useState(false);
   const [practiceStartFresh, setPracticeStartFresh] = useState(false);
   const autoOpenedRef = useRef(false);
 
+  const [managedVaults, setManagedVaults] = useState<RecentVault[]>([]);
+  const [vaultsDir, setVaultsDir] = useState<string | null>(null);
   const [vaultMetadata, setVaultMetadata] = useState<VaultMetadata | null>(null);
   const [vaultItem, setVaultItem] = useState<VaultItem | null>(null);
   const [vaultHandle, setVaultHandle] = useState<VaultHandle | null>(null);
@@ -62,6 +64,34 @@ const App: React.FC = () => {
 
   const refreshPendingCount = useCallback(() => {
     setPendingCount(getPendingActivityCount());
+  }, []);
+
+  const refreshManagedVaults = useCallback(async (): Promise<RecentVault[]> => {
+    if (isTauri()) {
+      const [summaries, storage] = await Promise.all([
+        VaultService.listManagedVaults(),
+        VaultService.getStorageInfo(),
+      ]);
+      const mapped: RecentVault[] = summaries.map((summary) => ({
+        folderPath: summary.folder_path,
+        displayName: summary.display_name,
+        lastUsed: summary.updated_at,
+        totalItems: summary.total_items,
+        completedItems: summary.completed_items,
+      }));
+      setVaultsDir(storage.vaults_dir);
+      setManagedVaults(mapped);
+      try {
+        localStorage.setItem('recent_vaults', JSON.stringify(mapped));
+      } catch {
+        // Ignore storage failures in restricted contexts.
+      }
+      return mapped;
+    }
+    const recent = VaultService.getRecentVaults();
+    setVaultsDir(null);
+    setManagedVaults(recent);
+    return recent;
   }, []);
 
   useEffect(() => {
@@ -104,29 +134,30 @@ const App: React.FC = () => {
   useEffect(() => {
     if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
-    const recentVaults = VaultService.getRecentVaults();
-    if (recentVaults.length === 0) {
-      setView('onboarding');
-      return;
-    }
-    if (!isTauri()) {
-      setView('vault_library');
-      return;
-    }
+    refreshManagedVaults()
+      .then((vaults) => {
+        if (vaults.length === 0) {
+          setView('onboarding');
+          return;
+        }
+        if (!isTauri()) {
+          setView('vault_library');
+          return;
+        }
 
-    const handle = VaultService.openFolderByPath(recentVaults[0].folderPath);
-    VaultService.rescanVault(handle)
-      .then((metadata) => {
-        setVaultMetadata(metadata);
-        setVaultHandle(handle);
-        setView('vault_panel');
-        setHeatmapKey(prev => prev + 1);
+        const handle = VaultService.openFolderByPath(vaults[0].folderPath);
+        return VaultService.rescanVault(handle).then((metadata) => {
+          setVaultMetadata(metadata);
+          setVaultHandle(handle);
+          setView('vault_panel');
+          setHeatmapKey(prev => prev + 1);
+        });
       })
       .catch((error) => {
-        console.error('Failed to auto-open recent vault:', error);
+        console.error('Failed to load managed vaults:', error);
         setView('vault_library');
       });
-  }, []);
+  }, [refreshManagedVaults]);
 
   const handleVaultPractice = (
     set: PracticeSet,
@@ -163,12 +194,18 @@ const App: React.FC = () => {
     }
     const handle = VaultService.openFolderByPath(vault.folderPath);
     VaultService.rescanVault(handle)
-      .then((metadata) => handleVaultSelected(metadata, handle))
+      .then((metadata) => {
+        handleVaultSelected(metadata, handle);
+        void refreshManagedVaults().catch((error) => console.error('Failed to refresh vaults:', error));
+      })
       .catch((error) => console.error('Failed to open vault:', error));
   };
 
   const handleUpdateVaultMetadata = (updatedMetadata: VaultMetadata) => {
     setVaultMetadata(updatedMetadata);
+    void refreshManagedVaults().catch((error) => {
+      console.error('Failed to refresh managed vaults:', error);
+    });
   };
 
   const resetToVaultPanel = () => {
@@ -181,25 +218,15 @@ const App: React.FC = () => {
     setHeatmapKey(prev => prev + 1);
   };
 
-  const handleChooseParentFolder = async () => {
-    try {
-      const folder = await VaultService.pickParentFolder();
-      if (folder) setOnboardingParent(folder);
-    } catch (error) {
-      console.error('Failed to pick parent folder:', error);
-      setOnboardingError(error instanceof Error ? error.message : t('onboarding.selectParentFailed'));
-    }
-  };
-
   const handleCreateFirstVault = async () => {
     const name = onboardingName.trim();
-    if (!name || !onboardingParent) return;
+    if (!name) return;
     setOnboardingBusy(true);
     setOnboardingError(null);
     try {
-      const { metadata, handle } = await VaultService.createEmptyVault(onboardingParent, name);
+      const { metadata, handle } = await VaultService.createManagedVault(name);
       setOnboardingName('');
-      setOnboardingParent('');
+      await refreshManagedVaults();
       handleVaultSelected(metadata, handle);
     } catch (error) {
       setOnboardingError(error instanceof Error ? error.message : t('onboarding.createFailed'));
@@ -208,8 +235,27 @@ const App: React.FC = () => {
     }
   };
 
-  const handleDeleteVault = (folderPath: string) => {
-    const updatedVaults = VaultService.removeRecentVault(folderPath);
+  const handleImportFirstVault = async () => {
+    setOnboardingImporting(true);
+    setOnboardingError(null);
+    try {
+      const imported = await VaultService.importVaultZip();
+      if (!imported) return;
+      await refreshManagedVaults();
+      handleVaultSelected(imported.metadata, imported.handle);
+    } catch (error) {
+      setOnboardingError(error instanceof Error ? error.message : t('onboarding.importFailed'));
+    } finally {
+      setOnboardingImporting(false);
+    }
+  };
+
+  const handleDeleteVault = async (folderPath: string) => {
+    if (isTauri()) {
+      await VaultService.deleteManagedVault(folderPath);
+    } else {
+      VaultService.removeRecentVault(folderPath);
+    }
     if (vaultMetadata?.folder_path === folderPath) {
       revokeMediaUrl();
       setVaultMetadata(null);
@@ -218,8 +264,24 @@ const App: React.FC = () => {
       setMediaUrl(null);
       setVaultItem(null);
     }
+    const updatedVaults = await refreshManagedVaults();
     setView(updatedVaults.length === 0 ? 'onboarding' : 'vault_library');
     setHeatmapKey(prev => prev + 1);
+  };
+
+  const handleStorageChanged = async () => {
+    const updatedVaults = await refreshManagedVaults();
+    if (
+      vaultMetadata &&
+      !updatedVaults.some((vault) => vault.folderPath === vaultMetadata.folder_path)
+    ) {
+      revokeMediaUrl();
+      setVaultMetadata(null);
+      setVaultHandle(null);
+      setPracticeSet(null);
+      setMediaUrl(null);
+      setVaultItem(null);
+    }
   };
 
   const handleSignOut = useCallback(async () => {
@@ -229,8 +291,16 @@ const App: React.FC = () => {
     setPendingCount(0);
   }, []);
 
-  const recentVaults = VaultService.getRecentVaults();
-  const hasRecentVaults = recentVaults.length > 0;
+  const hasRecentVaults = managedVaults.length > 0;
+  const vaultLibraryVaults = managedVaults.map((vault) => ({
+    folder_path: vault.folderPath,
+    folder_name:
+      vault.folderPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || vault.folderPath,
+    display_name: vault.displayName,
+    total_items: vault.totalItems ?? 0,
+    completed_items: vault.completedItems ?? 0,
+    updated_at: vault.lastUsed,
+  }));
   const activeVaultItem = (vaultItem && vaultMetadata?.items.find((entry) => entry.id === vaultItem.id)) || vaultItem;
 
   if (!hasSelectedLang) {
@@ -275,14 +345,9 @@ const App: React.FC = () => {
     <AppShell
       session={session}
       pendingCount={pendingCount}
-      vaults={recentVaults}
+      vaults={managedVaults}
       activeMetadata={vaultMetadata}
       onSelectVault={handleSelectRecentVault}
-      onOpenFolder={() => {
-        setOnboardingError(null);
-        setView('vault_selector');
-        setHeatmapKey(prev => prev + 1);
-      }}
       activeView={view}
       onManageVaults={() => {
         setView(hasRecentVaults ? 'vault_library' : 'onboarding');
@@ -313,73 +378,46 @@ const App: React.FC = () => {
               <p className="text-brand-text-dim text-sm">{t('onboarding.subtitle')}</p>
             </div>
 
-            {isTauri() ? (
-              <>
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="onboarding-vault-name" className="block text-sm font-medium text-brand-text">
-                      {t('onboarding.vaultName')}
-                    </label>
-                    <input
-                      id="onboarding-vault-name"
-                      type="text"
-                      value={onboardingName}
-                      onChange={(e) => setOnboardingName(e.target.value)}
-                      placeholder={t('onboarding.vaultNamePlaceholder')}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <span className="block text-sm font-medium text-brand-text">{t('onboarding.parentFolder')}</span>
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-sm text-brand-text-dim font-mono truncate">
-                        {onboardingParent || t('onboarding.noFolderSelected')}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleChooseParentFolder}
-                        className="px-4 py-2.5 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm font-semibold text-white transition-colors shrink-0"
-                      >
-                        {t('onboarding.chooseFolder')}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="onboarding-vault-name" className="block text-sm font-medium text-brand-text">
+                  {t('onboarding.vaultName')}
+                </label>
+                <input
+                  id="onboarding-vault-name"
+                  type="text"
+                  value={onboardingName}
+                  onChange={(e) => setOnboardingName(e.target.value)}
+                  placeholder={t('onboarding.vaultNamePlaceholder')}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateFirstVault}
+                disabled={onboardingBusy || onboardingImporting || !onboardingName.trim()}
+                className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {onboardingBusy ? t('onboarding.creating') : t('onboarding.createEmptyVault')}
+              </button>
+              {onboardingError && (
+                <p className="text-sm text-brand-error">{onboardingError}</p>
+              )}
+              <div className="border-t border-white/[0.07] pt-4">
                 <button
                   type="button"
-                  onClick={handleCreateFirstVault}
-                  disabled={onboardingBusy || !onboardingName.trim() || !onboardingParent}
-                  className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  onClick={handleImportFirstVault}
+                  disabled={onboardingBusy || onboardingImporting}
+                  className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold rounded-full disabled:opacity-60 transition-colors"
                 >
-                  {onboardingBusy ? t('onboarding.creating') : t('onboarding.createEmptyVault')}
+                  <ArrowUpTrayIcon className="w-5 h-5" />
+                  {onboardingImporting ? t('onboarding.importing') : t('onboarding.importVaultZip')}
                 </button>
-                {onboardingError && (
-                  <p className="text-sm text-brand-error">{onboardingError}</p>
-                )}
-                <div className="border-t border-white/[0.07] pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setView('vault_selector')}
-                    className="w-full px-6 py-3 bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold rounded-full transition-colors"
-                  >
-                    {t('onboarding.openExistingInstead')}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setView('vault_selector')}
-                  className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 transition-colors"
-                >
-                  {t('onboarding.openCreateFolder')}
-                </button>
-                {onboardingError && (
-                  <p className="text-sm text-brand-error">{onboardingError}</p>
-                )}
-              </>
-            )}
+              </div>
+              <p className="text-center text-xs text-brand-text-dim">
+                {t('onboarding.storageCaption', { path: vaultsDir ?? 'vaults_data' })}
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -392,30 +430,15 @@ const App: React.FC = () => {
           </header>
           <CatHeatmap key={heatmapKey} />
           <VaultLibrary
+            vaults={vaultLibraryVaults}
+            vaultsDir={vaultsDir}
             activeVaultPath={vaultMetadata?.folder_path ?? null}
             onVaultSelected={handleVaultSelected}
-            onCreateNewVault={() => setView('vault_selector')}
             onDeleteVault={handleDeleteVault}
-          />
-        </div>
-      )}
-
-      {view === 'vault_selector' && (
-        <div className="space-y-6">
-          <header>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">{t('vaultSelector.title')}</h1>
-            <p className="mt-1 text-sm text-brand-text-dim">{t('vaultSelector.subtitle')}</p>
-          </header>
-          <VaultSelector onVaultSelected={handleVaultSelected} />
-          <button
-            onClick={() => {
-              setView(hasRecentVaults ? 'vault_library' : 'onboarding');
-              setHeatmapKey(prev => prev + 1);
+            onRefreshVaults={async () => {
+              await refreshManagedVaults();
             }}
-            className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] font-semibold transition-colors text-sm text-white"
-          >
-            ← {t('common.back')}
-          </button>
+          />
         </div>
       )}
 
@@ -446,6 +469,7 @@ const App: React.FC = () => {
           theme={theme}
           onChangeTheme={setTheme}
           onOpenGuides={() => setView('guides')}
+          onStorageChanged={handleStorageChanged}
         />
       )}
 

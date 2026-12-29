@@ -293,6 +293,7 @@ body {
   color: #B45309;
 }
 
+:root[data-theme="light"] .text-emerald-200,
 :root[data-theme="light"] .text-emerald-300 {
   color: #15803D;
 }

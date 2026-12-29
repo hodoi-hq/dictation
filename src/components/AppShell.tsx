@@ -9,7 +9,6 @@ import {
   Cog6ToothIcon,
   FolderOpenIcon,
   MoonIcon,
-  PlusIcon,
   SunIcon,
   UserCircleIcon,
   XMarkIcon,
@@ -19,6 +18,8 @@ export interface RecentVault {
   folderPath: string;
   displayName: string;
   lastUsed: string;
+  totalItems?: number;
+  completedItems?: number;
 }
 
 interface AppShellProps {
@@ -27,7 +28,6 @@ interface AppShellProps {
   vaults: RecentVault[];
   activeMetadata: VaultMetadata | null;
   onSelectVault: (vault: RecentVault) => void;
-  onOpenFolder: () => void;
   activeView: string;
   onManageVaults: () => void;
   onGuides: () => void;
@@ -46,7 +46,6 @@ const AppShell: React.FC<AppShellProps> = ({
   vaults,
   activeMetadata,
   onSelectVault,
-  onOpenFolder,
   activeView,
   onManageVaults,
   onGuides,
@@ -78,6 +77,9 @@ const AppShell: React.FC<AppShellProps> = ({
   }, [focusMode]);
 
   const getCounts = (vault: RecentVault) => {
+    if (vault.totalItems !== undefined) {
+      return { completed: vault.completedItems ?? 0, total: vault.totalItems };
+    }
     const metadata = activeMetadata?.folder_path === vault.folderPath
       ? activeMetadata
       : VaultService.loadVaultMetadataFromStorage(vault.folderPath);
@@ -245,17 +247,6 @@ const AppShell: React.FC<AppShellProps> = ({
                 );
               })}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenFolder();
-                setMobileOpen(false);
-              }}
-              className="mt-2 w-full flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-xs text-brand-text-dim hover:text-white hover:bg-white/[0.06] transition-colors"
-            >
-              <PlusIcon className="w-3.5 h-3.5" />
-              {t('nav.openFolder')}
-            </button>
           </div>
         </nav>
 

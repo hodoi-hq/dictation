@@ -21,7 +21,8 @@ import {
   MusicalNoteIcon,
   HeadphonesIcon,
   TrashIcon,
-  XMarkIcon
+  XMarkIcon,
+  ArrowDownTrayIcon
 } from './icons';
 
 interface VaultPanelProps {
@@ -51,6 +52,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const [rescanLoading, setRescanLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportedPath, setExportedPath] = useState<string | null>(null);
 
   const [showMotivationalEditor, setShowMotivationalEditor] = useState(false);
   const [tempYouTubeUrl, setTempYouTubeUrl] = useState('');
@@ -65,6 +68,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   useEffect(() => {
     setDisplayName(metadata.folder_display_name);
     setEditingDisplayName(false);
+    setExportedPath(null);
   }, [metadata.folder_path, metadata.folder_display_name]);
 
   useEffect(() => {
@@ -93,6 +97,25 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     }
   }, [vaultHandle, metadata, onUpdateMetadata, t]);
 
+  const handleExportVault = useCallback(async () => {
+    if (vaultHandle.kind !== 'tauri') return;
+    setExporting(true);
+    setActionError(null);
+    setExportedPath(null);
+    try {
+      const destPath = await VaultService.exportVaultZip(
+        vaultHandle.path,
+        metadata.folder_display_name
+      );
+      if (destPath) setExportedPath(destPath);
+    } catch (error) {
+      console.error('Error exporting vault:', error);
+      setActionError(error instanceof Error ? error.message : t('vaultPanel.exportFailed'));
+    } finally {
+      setExporting(false);
+    }
+  }, [vaultHandle, metadata.folder_display_name, t]);
+
   const handleYoutubeImported = useCallback(async (result: YoutubeImportResult) => {
     const rescanned = await VaultService.rescanVault(vaultHandle, metadata);
     const updatedMetadata = VaultService.upsertYoutubeItem(rescanned, {
@@ -107,15 +130,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     setHighlightedItemId(result.id);
   }, [vaultHandle, metadata, onUpdateMetadata]);
 
-  const handleSaveDisplayName = useCallback(() => {
+  const handleSaveDisplayName = useCallback(async () => {
     const trimmedName = displayName.trim();
     const updatedMetadata = {
       ...metadata,
       folder_display_name: trimmedName,
       updated_at: new Date().toISOString()
     };
+    await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
     onUpdateMetadata(updatedMetadata);
-    VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
     VaultService.renameRecentVault(metadata.folder_path, trimmedName);
     setEditingDisplayName(false);
   }, [metadata, displayName, vaultHandle, onUpdateMetadata]);
@@ -349,6 +372,16 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
               {rescanLoading ? t('vaultPanel.rescanning') : t('vaultPanel.rescan')}
             </button>
+            {isTauri() && vaultHandle.kind === 'tauri' && (
+              <button
+                onClick={handleExportVault}
+                disabled={exporting}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
+              >
+                <ArrowDownTrayIcon className="w-4 h-4" />
+                {exporting ? t('vaultPanel.exporting') : t('vaultPanel.export')}
+              </button>
+            )}
             <button
               onClick={openMotivationalEditor}
               className="relative flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
@@ -371,6 +404,11 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         {actionError && (
           <div className="mt-3 p-3 bg-rose-950/40 border border-rose-500/40 rounded-xl text-xs text-rose-200">
             {actionError}
+          </div>
+        )}
+        {exportedPath && (
+          <div className="mt-3 p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-xs text-emerald-200 break-all">
+            {t('vaultPanel.exportedTo', { path: exportedPath })}
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ use tauri::{Emitter, Window};
 use tauri_plugin_oauth::OauthConfig;
 use url::Url;
 
+mod storage;
 mod youtube;
 
 const OAUTH_RESPONSE_HTML: &str = r#"<!doctype html>
@@ -55,6 +56,14 @@ pub fn run() {
             youtube::create_empty_vault,
             youtube::import_youtube_to_vault,
             youtube::delete_vault_item_files,
+            storage::get_storage_info,
+            storage::list_managed_vaults,
+            storage::create_managed_vault,
+            storage::delete_managed_vault,
+            storage::set_vaults_dir,
+            storage::open_folder_in_file_manager,
+            storage::export_vault_zip,
+            storage::import_vault_zip,
         ])
         .run(tauri::generate_context!())
         .expect("error while running HODOI Dictation");

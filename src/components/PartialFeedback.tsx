@@ -1,18 +1,13 @@
-
 import React from 'react';
-
-import { normalize } from '../services/diffService';
+import { isIgnoredChar, normalize } from '../services/diffService';
 
 interface PartialFeedbackProps {
   correct: string;
   userInput: string;
+  compact?: boolean;
 }
 
-const isPunctuation = (char: string) => /[.,!?;:"'""''。，！？；：\s£$€¥]/.test(char);
-// const normalize = (str: string): string => str.replace(/[.,!?;:"'""''。，！？；：\s]/g, '').toLowerCase();
-
-
-const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput }) => {
+const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput, compact = false }) => {
   const normCorrect = normalize(correct);
   const normUserInput = normalize(userInput);
 
@@ -49,22 +44,25 @@ const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput })
 
   // Step 3: Build the feedback display based on LCS indices
   const feedback: { text: string; status: 'correct' | 'placeholder' | 'punctuation' }[] = [];
-  let nonPunctuationIndex = 0;
+  let normalizedIndex = 0;
   for (const char of correct) {
-    if (isPunctuation(char)) {
+    if (isIgnoredChar(char)) {
       feedback.push({ text: char, status: 'punctuation' });
     } else {
-      if (correctLcsIndices.has(nonPunctuationIndex)) {
+      if (correctLcsIndices.has(normalizedIndex)) {
         feedback.push({ text: char, status: 'correct' });
       } else {
         feedback.push({ text: '•', status: 'placeholder' });
       }
-      nonPunctuationIndex++;
+      normalizedIndex++;
     }
   }
 
   return (
-    <div className="p-4 bg-brand-primary rounded-md border border-brand-secondary text-2xl font-mono whitespace-pre-wrap break-words text-center tracking-widest">
+    <div className={compact
+      ? 'text-base sm:text-lg font-mono whitespace-pre-wrap break-words tracking-wider leading-snug'
+      : 'p-4 bg-black/40 rounded-xl border border-white/[0.07] text-2xl font-mono whitespace-pre-wrap break-words text-center tracking-widest'
+    }>
       {feedback.map((segment, index) => (
         <span
           key={index}

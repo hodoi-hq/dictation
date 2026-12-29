@@ -6,21 +6,26 @@
   "permissions": [
     "core:default",
     "dialog:allow-open",
+    "dialog:allow-save",
     {
       "identifier": "fs:allow-read-dir",
-      "allow": [{ "path": "**" }, { "path": "**/*" }]
+      "allow": [{ "path": "**" }, { "path": "**/*" }, { "path": "/**" }, { "path": "$APPLOCALDATA/**" }]
     },
     {
       "identifier": "fs:allow-read-text-file",
-      "allow": [{ "path": "**" }, { "path": "**/*" }]
+      "allow": [{ "path": "**" }, { "path": "**/*" }, { "path": "/**" }, { "path": "$APPLOCALDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [{ "path": "**" }, { "path": "**/*" }, { "path": "/**" }, { "path": "$APPLOCALDATA/**" }]
     },
     {
       "identifier": "fs:allow-write-text-file",
-      "allow": [{ "path": "**" }, { "path": "**/*" }]
+      "allow": [{ "path": "**" }, { "path": "**/*" }, { "path": "/**" }, { "path": "$APPLOCALDATA/**" }]
     },
     {
       "identifier": "fs:allow-exists",
-      "allow": [{ "path": "**" }, { "path": "**/*" }]
+      "allow": [{ "path": "**" }, { "path": "**/*" }, { "path": "/**" }, { "path": "$APPLOCALDATA/**" }]
     },
     {
       "identifier": "opener:allow-open-url",

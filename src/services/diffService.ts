@@ -1,14 +1,13 @@
 import type { DiffSegment } from '../types';
 import { DiffStatus } from '../types';
 
-// Normalization function to handle common typing variations
-export const normalize = (str: string): string => {
-  // This removes all common Chinese and English punctuation, whitespace, and currency symbols.
-  // This allows the user to focus on typing the Hanzi characters without
-  // worrying about matching punctuation, spacing, or currency symbols.
-  // Also converts to lowercase for case-insensitive matching
-  return str.replace(/[.,!?;:"'""''。，！？；：\s£$€¥]/g, '').toLowerCase();
-};
+export const isIgnoredChar = (char: string): boolean => /[\s\p{P}\p{Sc}]/u.test(char);
+
+export const normalize = (str: string): string =>
+  Array.from(str)
+    .filter((char) => !isIgnoredChar(char))
+    .join('')
+    .toLowerCase();
 
 // This is a simplified implementation of the Longest Common Subsequence algorithm
 // to generate a diff between two strings.

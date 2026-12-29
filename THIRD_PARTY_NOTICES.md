@@ -39,7 +39,9 @@ texts are available in each package distribution and at the upstream repositorie
 | `tauri-plugin-oauth` | MIT OR Apache-2.0 | Localhost OAuth loopback server |
 | `serde` | MIT OR Apache-2.0 | Serialization |
 | `serde_json` | MIT OR Apache-2.0 | JSON serialization |
-| `url` | MIT OR Apache-2.0 | OAuth callback URL parsing |
+| `url` | MIT OR Apache-2.0 | OAuth and YouTube URL parsing |
+| `reqwest` | MIT OR Apache-2.0 | YouTube player metadata and subtitle HTTP requests (rustls-tls, json) |
+| `tokio` | MIT OR Apache-2.0 | Async filesystem operations for YouTube subtitle import |
 
 Transitive dependencies retain their own licenses as declared in their package metadata. No
 GPL/AGPL/SSPL dependencies are direct dependencies of this project.

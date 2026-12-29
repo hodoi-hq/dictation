@@ -4,6 +4,10 @@ use tauri::{Emitter, Window};
 use tauri_plugin_oauth::OauthConfig;
 use url::Url;
 
+mod ai_translate;
+mod storage;
+mod youtube;
+
 const OAUTH_RESPONSE_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>
@@ -48,7 +52,23 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_oauth::init())
-        .invoke_handler(tauri::generate_handler![start_oauth_loopback])
+        .invoke_handler(tauri::generate_handler![
+            start_oauth_loopback,
+            ai_translate::get_ai_translation_config,
+            ai_translate::save_ai_translation_config,
+            ai_translate::test_ai_translation_config,
+            youtube::create_empty_vault,
+            youtube::import_youtube_to_vault,
+            youtube::delete_vault_item_files,
+            storage::get_storage_info,
+            storage::list_managed_vaults,
+            storage::create_managed_vault,
+            storage::delete_managed_vault,
+            storage::set_vaults_dir,
+            storage::open_folder_in_file_manager,
+            storage::export_vault_zip,
+            storage::import_vault_zip,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running HODOI Dictation");
 }

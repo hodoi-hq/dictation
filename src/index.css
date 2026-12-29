@@ -1,13 +1,24 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-brand-primary);
+  color: var(--color-brand-text);
+}
+
 @theme {
-  --color-brand-primary: #141E30;
-  --color-brand-secondary: #243B55;
+  --color-brand-primary: #08080A;
+  --color-brand-secondary: #121216;
+  --color-brand-elevated: #1A1A20;
   --color-brand-accent: #38BDF8;
-  --color-brand-text: #E0F2FE;
-  --color-brand-text-dim: #94A3B8;
-  --color-brand-success: #4ADE80;
-  --color-brand-error: #F87171;
+  --color-brand-text: #F4F4F5;
+  --color-brand-text-dim: #A1A1AA;
+  --color-brand-success: #22C55E;
+  --color-brand-warning: #FBBF24;
+  --color-brand-error: #FB7185;
 
   --animate-fade-in: fade-in 0.3s ease-out forwards;
   --animate-pop-in: pop-in 0.3s ease-out forwards;
@@ -46,6 +57,37 @@
   }
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(244, 244, 245, 0.18) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(244, 244, 245, 0.16);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 244, 245, 0.3);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.studio-backdrop {
+  background-image: radial-gradient(ellipse 80% 35% at 50% -8%, rgba(56, 189, 248, 0.11), rgba(16, 185, 129, 0.05) 45%, transparent 100%);
+}
+
 .lyrics-scroll-container::-webkit-scrollbar {
   width: 4px;
 }
@@ -55,19 +97,246 @@
 }
 
 .lyrics-scroll-container::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
+  background: rgba(244, 244, 245, 0.2);
   border-radius: 2px;
 }
 
 .lyrics-scroll-container::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.5);
+  background: rgba(244, 244, 245, 0.35);
 }
 
 .lyrics-scroll-container {
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+  scrollbar-color: rgba(244, 244, 245, 0.2) transparent;
 }
 
 .lyric-active {
   animation: lyric-glow 2s ease-in-out infinite;
+}
+
+/* Light theme studio palette */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-brand-primary: #F5F6F8;
+  --color-brand-secondary: #FFFFFF;
+  --color-brand-elevated: #FFFFFF;
+  --color-brand-accent: #0284C7;
+  --color-brand-text: #111827;
+  --color-brand-text-dim: #52525B;
+  --color-brand-success: #15803D;
+  --color-brand-warning: #B45309;
+  --color-brand-error: #E11D48;
+}
+
+:root[data-theme="light"] * {
+  scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+}
+
+:root[data-theme="light"] *::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+:root[data-theme="light"] .studio-backdrop {
+  background-image: radial-gradient(ellipse 80% 35% at 50% -8%, rgba(2, 132, 199, 0.08), rgba(16, 185, 129, 0.04) 45%, transparent 100%);
+}
+
+/* Light chrome surfaces */
+:root[data-theme="light"] .bg-\[\#050507\] {
+  background-color: #FFFFFF;
+}
+
+:root[data-theme="light"] .bg-\[\#050507\]\/70 {
+  background-color: rgba(255, 255, 255, 0.85);
+}
+
+:root[data-theme="light"] .bg-\[\#08080A\]\/80 {
+  background-color: rgba(245, 246, 248, 0.88);
+}
+
+:root[data-theme="light"] .bg-\[\#0E0E12\] {
+  background-color: #FFFFFF;
+}
+
+/* Light cards, controls, and inset wells (outside dark media/thumbnail frames) */
+:root[data-theme="light"] :not(.aspect-video) > .bg-white\/\[0\.02\],
+:root[data-theme="light"] .bg-white\/\[0\.025\],
+:root[data-theme="light"] .bg-white\/\[0\.03\],
+:root[data-theme="light"] .bg-white\/\[0\.035\] {
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+:root[data-theme="light"] .bg-white\/\[0\.04\] {
+  background-color: rgba(15, 23, 42, 0.035);
+}
+
+:root[data-theme="light"] .bg-white\/\[0\.05\],
+:root[data-theme="light"] .bg-white\/5 {
+  background-color: rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .bg-white\/\[0\.06\],
+:root[data-theme="light"] .bg-white\/\[0\.07\] {
+  background-color: rgba(15, 23, 42, 0.065);
+}
+
+:root[data-theme="light"] .bg-white\/\[0\.08\],
+:root[data-theme="light"] .bg-white\/\[0\.10\] {
+  background-color: rgba(15, 23, 42, 0.09);
+}
+
+:root[data-theme="light"] .bg-white\/20 {
+  background-color: rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .hover\:bg-white\/\[0\.03\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.05\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.06\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.07\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.08\]:hover,
+:root[data-theme="light"] .hover\:bg-white\/\[0\.11\]:hover {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .bg-black\/25,
+:root[data-theme="light"] .bg-black\/30,
+:root[data-theme="light"] .bg-black\/40,
+:root[data-theme="light"] .bg-black\/50 {
+  background-color: #F1F4F8;
+}
+
+/* Invert dark-mode white primary pills to crisp dark obsidian pills in light mode */
+:root[data-theme="light"] .bg-white.text-black {
+  background-color: #111827;
+  color: #FFFFFF;
+}
+
+:root[data-theme="light"] .bg-white.text-black:hover {
+  background-color: #27272A;
+}
+
+:root[data-theme="light"] .bg-white.text-black:disabled {
+  background-color: rgba(15, 23, 42, 0.12);
+  color: rgba(15, 23, 42, 0.38);
+}
+
+/* Text inversion in light mode */
+:root[data-theme="light"] .text-white {
+  color: #111827;
+}
+
+:root[data-theme="light"] .text-white\/80,
+:root[data-theme="light"] .text-white\/75,
+:root[data-theme="light"] .text-white\/70 {
+  color: #27272A;
+}
+
+:root[data-theme="light"] .text-white\/55 {
+  color: #52525B;
+}
+
+:root[data-theme="light"] .text-white\/35 {
+  color: #71717A;
+}
+
+:root[data-theme="light"] .hover\:text-white:hover,
+:root[data-theme="light"] .group:hover .group-hover\:text-white\/80,
+:root[data-theme="light"] .group:hover .group-hover\:text-white\/90 {
+  color: #09090B;
+}
+
+/* Hairline borders in light mode */
+:root[data-theme="light"] .border-white\/5,
+:root[data-theme="light"] .border-white\/\[0\.05\],
+:root[data-theme="light"] .border-white\/\[0\.06\],
+:root[data-theme="light"] .border-white\/\[0\.07\],
+:root[data-theme="light"] .border-white\/\[0\.08\] {
+  border-color: rgba(15, 23, 42, 0.10);
+}
+
+:root[data-theme="light"] .border-white\/10,
+:root[data-theme="light"] .border-white\/\[0\.10\],
+:root[data-theme="light"] .border-white\/\[0\.12\],
+:root[data-theme="light"] .border-white\/15 {
+  border-color: rgba(15, 23, 42, 0.15);
+}
+
+:root[data-theme="light"] .hover\:border-white\/20:hover,
+:root[data-theme="light"] .hover\:border-white\/25:hover,
+:root[data-theme="light"] .hover\:border-white\/\[0\.12\]:hover {
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+/* Semantic feedback & alert tints in light mode */
+:root[data-theme="light"] .bg-emerald-950\/35,
+:root[data-theme="light"] .bg-emerald-950\/40 {
+  background-color: rgba(16, 185, 129, 0.12);
+}
+
+:root[data-theme="light"] .bg-rose-950\/25,
+:root[data-theme="light"] .bg-rose-950\/40 {
+  background-color: rgba(244, 63, 94, 0.10);
+}
+
+:root[data-theme="light"] .text-rose-100,
+:root[data-theme="light"] .text-rose-200,
+:root[data-theme="light"] .text-rose-300,
+:root[data-theme="light"] .text-rose-300\/80 {
+  color: #BE123C;
+}
+
+:root[data-theme="light"] .text-amber-200 {
+  color: #B45309;
+}
+
+:root[data-theme="light"] .text-emerald-200,
+:root[data-theme="light"] .text-emerald-300 {
+  color: #15803D;
+}
+
+/* Keep thumbnails, video frames, and their overlaid badges/play buttons dark & high-contrast */
+:root[data-theme="light"] .aspect-video .bg-black\/40 {
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] .aspect-video .bg-black\/50 {
+  background-color: rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="light"] .aspect-video .bg-black\/55 {
+  background-color: rgba(0, 0, 0, 0.62);
+}
+
+:root[data-theme="light"] .aspect-video .bg-white.text-black {
+  background-color: #FFFFFF;
+  color: #000000;
+}
+
+:root[data-theme="light"] .aspect-video .text-white,
+:root[data-theme="light"] .aspect-video .text-white\/70,
+:root[data-theme="light"] .aspect-video .text-white\/75,
+:root[data-theme="light"] .aspect-video .text-white\/80 {
+  color: #FFFFFF;
+}
+
+:root[data-theme="light"] .aspect-video .text-emerald-300 {
+  color: #6EE7B7;
+}
+
+:root[data-theme="light"] .aspect-video .text-amber-200 {
+  color: #FDE68A;
+}
+
+:root[data-theme="light"] .aspect-video .border-white\/10,
+:root[data-theme="light"] .aspect-video .border-white\/\[0\.08\] {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="light"] select option {
+  background-color: #FFFFFF;
+  color: #111827;
 }

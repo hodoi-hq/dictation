@@ -1,10 +1,11 @@
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { join } from '@tauri-apps/api/path';
-import { open } from '@tauri-apps/plugin-dialog';
-import { readDir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { readDir, readFile, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import type {
   VaultMetadata,
   VaultItem,
+  VaultItemDraft,
   VaultScanResult,
   VaultProgressMetrics,
   VaultTrend,
@@ -13,13 +14,38 @@ import type {
   DictationLanguage,
   PracticeItem
 } from '../types';
-import { parseSrtToPracticeItems, parseEnglishSrtToPracticeItems, parseSrt } from './srtParserService';
+import { parseSubtitles } from './srtParserService';
 import { isTauri } from './runtime';
 import { calculateWER, calculateCER } from './metrics';
 
 export type VaultHandle =
   | { kind: 'tauri'; path: string; name: string }
   | { kind: 'browser'; handle: FileSystemDirectoryHandle; name: string };
+
+export interface StorageInfo {
+  vaults_dir: string;
+  default_vaults_dir: string;
+  is_custom: boolean;
+  vault_count: number;
+}
+
+export interface ManagedVaultSummary {
+  folder_path: string;
+  folder_name: string;
+  display_name: string;
+  total_items: number;
+  completed_items: number;
+  updated_at: string;
+}
+
+export interface ImportVaultResult {
+  folder_path: string;
+  folder_name: string;
+  display_name: string;
+  imported_files: number;
+  skipped_files: number;
+  has_manifest: boolean;
+}
 
 interface BrowserFileHandle {
   getFile(): Promise<File>;
@@ -29,6 +55,7 @@ interface BrowserFileHandle {
 interface BrowserDirHandle {
   entries(): AsyncIterableIterator<[string, { kind: 'file' | 'directory' }]>;
   getFileHandle(name: string, options?: { create?: boolean }): Promise<BrowserFileHandle>;
+  removeEntry?(name: string): Promise<void>;
 }
 
 declare global {
@@ -37,10 +64,28 @@ declare global {
   }
 }
 
+const audioMimeType = (filename: string): string => {
+  const ext = filename.substring(filename.lastIndexOf('.')).toLowerCase();
+  switch (ext) {
+    case '.mp3': return 'audio/mpeg';
+    case '.m4a': return 'audio/mp4';
+    case '.mp4': return 'audio/mp4';
+    case '.wav': return 'audio/wav';
+    case '.aac': return 'audio/aac';
+    case '.ogg': return 'audio/ogg';
+    case '.opus': return 'audio/opus';
+    case '.webm': return 'audio/webm';
+    default: return 'application/octet-stream';
+  }
+};
+
 const folderNameFromPath = (path: string): string => {
   const trimmed = path.replace(/[\\/]+$/, '');
   return trimmed.split(/[\\/]/).pop() || trimmed;
 };
+
+const safeSlug = (value: string): string =>
+  value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'vault';
 
 export class VaultService {
   private static readonly VAULT_METADATA_FILENAME = 'meta_vault.json';
@@ -86,6 +131,118 @@ export class VaultService {
     return { kind: 'tauri', path, name: folderNameFromPath(path) };
   }
 
+  /**
+   * Pick a parent folder for a new vault (Tauri desktop only)
+   */
+  static async pickParentFolder(): Promise<string | null> {
+    if (!isTauri()) return null;
+    const selected = await open({ directory: true, multiple: false });
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    return path || null;
+  }
+
+  static async getStorageInfo(): Promise<StorageInfo> {
+    return invoke<StorageInfo>('get_storage_info');
+  }
+
+  static async listManagedVaults(): Promise<ManagedVaultSummary[]> {
+    return invoke<ManagedVaultSummary[]>('list_managed_vaults');
+  }
+
+  static async createManagedVault(
+    vaultName: string
+  ): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
+    const path = await invoke<string>('create_managed_vault', { vaultName });
+    const handle = this.openFolderByPath(path);
+    const scanResult = await this.scanFolder(handle);
+    const metadata = await this.loadOrCreateVaultMetadata(handle, scanResult);
+    metadata.folder_display_name = vaultName.trim();
+    await this.saveVaultMetadata(handle, metadata);
+    this.addToRecentVaults(metadata);
+    return { metadata, handle };
+  }
+
+  static async deleteManagedVault(folderPath: string): Promise<void> {
+    await invoke('delete_managed_vault', { vaultDir: folderPath });
+    this.removeRecentVault(folderPath);
+  }
+
+  static async setVaultsDir(newDir: string, moveExisting: boolean): Promise<StorageInfo> {
+    return invoke<StorageInfo>('set_vaults_dir', { newDir, moveExisting });
+  }
+
+  static async openFolderInFileManager(path: string): Promise<void> {
+    await invoke('open_folder_in_file_manager', { path });
+  }
+
+  static async exportVaultZip(vaultDir: string, displayName: string): Promise<string | null> {
+    const destPath = await save({
+      defaultPath: `${safeSlug(displayName)}_vault.zip`,
+      filters: [{ name: 'HODOI Vault Archive', extensions: ['zip'] }]
+    });
+    if (!destPath) return null;
+    await invoke('export_vault_zip', { vaultDir, destZipPath: destPath });
+    return destPath;
+  }
+
+  static async importVaultZip(): Promise<{
+    result: ImportVaultResult;
+    metadata: VaultMetadata;
+    handle: VaultHandle;
+  } | null> {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'HODOI Vault Archive', extensions: ['zip'] }]
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    const result = await invoke<ImportVaultResult>('import_vault_zip', {
+      zipPath: selected,
+      desiredName: null
+    });
+    const handle = this.openFolderByPath(result.folder_path);
+    const metadata = await this.rescanVault(handle);
+    await this.saveVaultMetadata(handle, metadata);
+    return { result, metadata, handle };
+  }
+
+  /**
+   * Create an empty vault folder and register it (Tauri desktop only)
+   */
+  static async createEmptyVault(
+    parentDir: string,
+    vaultName: string
+  ): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
+    if (!isTauri()) {
+      throw new Error('Creating an empty vault is only available in the desktop app.');
+    }
+
+    const path = await invoke<string>('create_empty_vault', { parentDir, vaultName });
+    const handle = this.openFolderByPath(path);
+    const scanResult = await this.scanFolder(handle);
+    const metadata = await this.loadOrCreateVaultMetadata(handle, scanResult);
+    metadata.folder_display_name = vaultName.trim();
+    await this.saveVaultMetadata(handle, metadata);
+    this.addToRecentVaults(metadata);
+    return { metadata, handle };
+  }
+
+  /**
+   * Rescan a vault folder and refresh meta_vault.json while preserving progress
+   */
+  static async rescanVault(handle: VaultHandle, existingMetadata?: VaultMetadata): Promise<VaultMetadata> {
+    const scanResult = await this.scanFolder(handle);
+    const metadata = existingMetadata
+      ? this.updateVaultMetadata(
+          { ...existingMetadata, folder_path: this.folderPath(handle) },
+          scanResult
+        )
+      : await this.loadOrCreateVaultMetadata(handle, scanResult);
+    await this.saveVaultMetadata(handle, metadata);
+    this.addToRecentVaults(metadata);
+    return metadata;
+  }
+
   private static folderPath(handle: VaultHandle): string {
     return handle.kind === 'tauri' ? handle.path : handle.name;
   }
@@ -118,7 +275,7 @@ export class VaultService {
   static async scanFolder(handle: VaultHandle): Promise<VaultScanResult & { hasExistingVault: boolean }> {
     const audioFiles: string[] = [];
     const srtFiles: string[] = [];
-    const audioExtensions = ['.mp3', '.wav', '.m4a', '.aac', '.ogg'];
+    const audioExtensions = ['.mp3', '.m4a', '.mp4', '.wav', '.aac', '.ogg', '.webm', '.opus'];
     const srtExtension = '.srt';
     let hasExistingVault = false;
 
@@ -170,20 +327,43 @@ export class VaultService {
    */
   private static findMatchingPairs(audioFiles: string[], srtFiles: string[]): Array<{
     id: string;
-    audioFile: string;
+    audioFile: string | null;
     srtFile: string;
+    youtubeVideoId?: string;
   }> {
-    const pairs: Array<{ id: string; audioFile: string; srtFile: string }> = [];
+    const pairs: Array<{
+      id: string;
+      audioFile: string | null;
+      srtFile: string;
+      youtubeVideoId?: string;
+    }> = [];
+    const matchedSrts = new Set<string>();
 
     for (const audioFile of audioFiles) {
       const baseName = this.getBaseName(audioFile);
       const matchingSrt = srtFiles.find(srtFile => this.getBaseName(srtFile) === baseName);
 
       if (matchingSrt) {
+        matchedSrts.add(matchingSrt);
         pairs.push({
           id: baseName,
           audioFile,
-          srtFile: matchingSrt
+          srtFile: matchingSrt,
+          youtubeVideoId: this.extractVideoIdFromItemId(baseName)
+        });
+      }
+    }
+
+    for (const srtFile of srtFiles) {
+      if (matchedSrts.has(srtFile)) continue;
+      const baseName = this.getBaseName(srtFile);
+      const videoId = this.extractVideoIdFromItemId(baseName);
+      if (videoId) {
+        pairs.push({
+          id: baseName,
+          audioFile: null,
+          srtFile,
+          youtubeVideoId: videoId
         });
       }
     }
@@ -224,20 +404,25 @@ export class VaultService {
     const now = new Date().toISOString();
     const folderPath = this.folderPath(handle);
 
-    const items: VaultItem[] = scanResult.pairs.map(pair => ({
-      id: pair.id,
-      audio_file: pair.audioFile,
-      subtitle_file: pair.srtFile,
-      last_practiced: null,
-      status: 'pending' as VaultItemStatus,
-      progress: {
-        metric_type: 'WER' as MetricType,
-        latest: null,
-        previous: null,
-        delta_vs_previous: null,
-        trend: 'none' as VaultTrend
-      }
-    }));
+    const items: VaultItem[] = scanResult.pairs.map(pair => {
+      const youtubeVideoId = pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id);
+      return {
+        id: pair.id,
+        audio_file: pair.audioFile,
+        subtitle_file: pair.srtFile,
+        last_practiced: null,
+        status: 'pending' as VaultItemStatus,
+        progress: {
+          metric_type: 'WER' as MetricType,
+          latest: null,
+          previous: null,
+          delta_vs_previous: null,
+          trend: 'none' as VaultTrend
+        },
+        youtube_video_id: youtubeVideoId,
+        url_youtube: this.youtubeUrlFromId(youtubeVideoId)
+      };
+    });
 
     return {
       version: 1,
@@ -265,6 +450,7 @@ export class VaultService {
 
     for (const pair of scanResult.pairs) {
       if (!existingIds.has(pair.id)) {
+        const youtubeVideoId = pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id);
         newItems.push({
           id: pair.id,
           audio_file: pair.audioFile,
@@ -277,19 +463,128 @@ export class VaultService {
             previous: null,
             delta_vs_previous: null,
             trend: 'none' as VaultTrend
-          }
+          },
+          youtube_video_id: youtubeVideoId,
+          url_youtube: this.youtubeUrlFromId(youtubeVideoId)
         });
       }
     }
 
-    const currentIds = new Set(scanResult.pairs.map(pair => pair.id));
-    const filteredItems = existingMetadata.items.filter(item => currentIds.has(item.id));
+    const pairById = new Map(scanResult.pairs.map(pair => [pair.id, pair]));
+    const srtFileSet = new Set(scanResult.srtFiles);
+    const filteredItems: VaultItem[] = [];
+
+    for (const item of existingMetadata.items) {
+      const pair = pairById.get(item.id);
+      if (pair) {
+        const youtubeVideoId =
+          item.youtube_video_id || pair.youtubeVideoId || this.extractVideoIdFromItemId(item.id);
+        filteredItems.push({
+          ...item,
+          audio_file: pair.audioFile,
+          subtitle_file: pair.srtFile,
+          youtube_video_id: youtubeVideoId,
+          url_youtube: item.url_youtube || this.youtubeUrlFromId(youtubeVideoId)
+        });
+      } else if (
+        item.audio_file === null &&
+        item.youtube_video_id &&
+        srtFileSet.has(item.subtitle_file)
+      ) {
+        filteredItems.push({
+          ...item,
+          url_youtube: item.url_youtube || this.youtubeUrlFromId(item.youtube_video_id)
+        });
+      }
+    }
 
     return {
       ...existingMetadata,
       updated_at: new Date().toISOString(),
       items: [...filteredItems, ...newItems].sort((a, b) => a.id.localeCompare(b.id))
     };
+  }
+
+  /**
+   * Insert or update a subtitle-only YouTube item while preserving progress and any existing audio file
+   */
+  static upsertYoutubeItem(
+    metadata: VaultMetadata,
+    input: {
+      id: string;
+      title: string;
+      subtitle_file: string;
+      youtube_video_id: string;
+      url_youtube?: string;
+    }
+  ): VaultMetadata {
+    const existingIndex = metadata.items.findIndex(item => item.id === input.id);
+    const urlYoutube = input.url_youtube || this.youtubeUrlFromId(input.youtube_video_id);
+    let items: VaultItem[];
+
+    if (existingIndex >= 0) {
+      items = [...metadata.items];
+      items[existingIndex] = {
+        ...metadata.items[existingIndex],
+        title: input.title,
+        subtitle_file: input.subtitle_file,
+        youtube_video_id: input.youtube_video_id,
+        url_youtube: urlYoutube
+      };
+    } else {
+      items = [
+        ...metadata.items,
+        {
+          id: input.id,
+          title: input.title,
+          audio_file: null,
+          subtitle_file: input.subtitle_file,
+          youtube_video_id: input.youtube_video_id,
+          url_youtube: urlYoutube,
+          last_practiced: null,
+          status: 'pending' as VaultItemStatus,
+          progress: {
+            metric_type: metadata.items[0]?.progress.metric_type || 'WER',
+            latest: null,
+            previous: null,
+            delta_vs_previous: null,
+            trend: 'none' as VaultTrend
+          }
+        }
+      ];
+    }
+
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: items.sort((a, b) => a.id.localeCompare(b.id))
+    };
+  }
+
+  static removeVaultItem(metadata: VaultMetadata, itemId: string): VaultMetadata {
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: metadata.items.filter(item => item.id !== itemId)
+    };
+  }
+
+  static async deleteItemFiles(handle: VaultHandle, item: VaultItem): Promise<void> {
+    const filenames = [item.subtitle_file, item.audio_file].filter(
+      (filename): filename is string => Boolean(filename)
+    );
+    if (handle.kind === 'tauri') {
+      await invoke('delete_vault_item_files', { vaultDir: handle.path, filenames });
+      return;
+    }
+    const dir = handle.handle as unknown as BrowserDirHandle;
+    for (const name of filenames) {
+      try {
+        await dir.removeEntry?.(name);
+      } catch {
+        // Best-effort removal in browser mode.
+      }
+    }
   }
 
   /**
@@ -375,12 +670,152 @@ export class VaultService {
   }
 
   /**
+   * Remove a vault from recent vaults and drop its cached metadata
+   */
+  static removeRecentVault(folderPath: string): Array<{ folderPath: string; displayName: string; lastUsed: string }> {
+    const updated = this.getRecentVaults().filter((vault) => vault.folderPath !== folderPath);
+    try {
+      localStorage.setItem('recent_vaults', JSON.stringify(updated));
+      localStorage.removeItem(`vault_metadata_${folderPath}`);
+    } catch (error) {
+      console.error('Error removing recent vault:', error);
+    }
+    return updated;
+  }
+
+  /**
+   * Update the display name of a vault in recent vaults
+   */
+  static renameRecentVault(folderPath: string, displayName: string): void {
+    try {
+      const updated = this.getRecentVaults().map((vault) =>
+        vault.folderPath === folderPath ? { ...vault, displayName } : vault
+      );
+      localStorage.setItem('recent_vaults', JSON.stringify(updated));
+    } catch (error) {
+      console.error('Error renaming recent vault:', error);
+    }
+  }
+
+  static youtubeUrlFromId(videoId?: string): string | undefined {
+    return videoId ? `https://www.youtube.com/watch?v=${videoId}` : undefined;
+  }
+
+  /**
+   * Extract an 11-character YouTube video ID from a slug-prefixed item ID.
+   */
+  static extractVideoIdFromItemId(id: string): string | undefined {
+    const match = id.match(/_([A-Za-z0-9_-]{11})$/);
+    return match ? match[1] : undefined;
+  }
+
+  /**
+   * Attach, change, or remove the YouTube video ID for an existing vault item.
+   */
+  static attachYoutubeVideo(
+    metadata: VaultMetadata,
+    itemId: string,
+    youtubeVideoId: string | undefined
+  ): VaultMetadata {
+    const itemIndex = metadata.items.findIndex(item => item.id === itemId);
+    if (itemIndex === -1) {
+      throw new Error(`Item with ID ${itemId} not found`);
+    }
+
+    const updatedItems = [...metadata.items];
+    updatedItems[itemIndex] = {
+      ...metadata.items[itemIndex],
+      youtube_video_id: youtubeVideoId || undefined
+    };
+
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: updatedItems
+    };
+  }
+
+  /**
+   * Save an in-progress dictation draft for an item.
+   */
+  static updateItemDraft(
+    metadata: VaultMetadata,
+    itemId: string,
+    draft: VaultItemDraft
+  ): VaultMetadata {
+    const itemIndex = metadata.items.findIndex(item => item.id === itemId);
+    if (itemIndex === -1) return metadata;
+
+    const totalBlocks = Math.max(0, Math.floor(draft.total_blocks));
+    const currentIndex = totalBlocks > 0
+      ? Math.max(0, Math.min(Math.floor(draft.current_index), totalBlocks - 1))
+      : 0;
+    const answeredIndices = Array.from(new Set(
+      draft.answered_indices
+        .map(index => Math.floor(index))
+        .filter(index => Number.isFinite(index) && index >= 0 && index < totalBlocks)
+    )).sort((a, b) => a - b);
+    const now = new Date().toISOString();
+    const sanitized: VaultItemDraft = {
+      current_index: currentIndex,
+      total_blocks: totalBlocks,
+      answered_indices: answeredIndices,
+      hints_used: Math.max(0, Math.floor(draft.hints_used)),
+      accumulated_time_sec: Math.max(0, draft.accumulated_time_sec),
+      updated_at: draft.updated_at || now
+    };
+    const item = metadata.items[itemIndex];
+    const updatedItems = [...metadata.items];
+    updatedItems[itemIndex] = {
+      ...item,
+      status: item.status === 'completed' ? 'completed' : 'practicing',
+      draft: sanitized
+    };
+
+    return {
+      ...metadata,
+      updated_at: now,
+      items: updatedItems
+    };
+  }
+
+  /**
+   * Remove a saved dictation draft for an item.
+   */
+  static clearItemDraft(metadata: VaultMetadata, itemId: string): VaultMetadata {
+    const itemIndex = metadata.items.findIndex(item => item.id === itemId);
+    if (itemIndex === -1) return metadata;
+    const item = metadata.items[itemIndex];
+    if (!item.draft) return metadata;
+
+    let status = item.status;
+    if (item.status === 'practicing') {
+      status = item.progress.latest && item.progress.latest.accuracy_pct >= metadata.completion_rules.accuracy_pct_threshold
+        ? 'completed'
+        : 'pending';
+    }
+    const updatedItems = [...metadata.items];
+    updatedItems[itemIndex] = {
+      ...item,
+      status,
+      draft: undefined
+    };
+
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: updatedItems
+    };
+  }
+
+  /**
    * Update practice progress for an item
    */
   static updateItemProgress(
     metadata: VaultMetadata,
     itemId: string,
-    metrics: VaultProgressMetrics
+    metrics: VaultProgressMetrics,
+    language?: DictationLanguage
   ): VaultMetadata {
     const itemIndex = metadata.items.findIndex(item => item.id === itemId);
     if (itemIndex === -1) {
@@ -412,8 +847,10 @@ export class VaultService {
       ...item,
       last_practiced: now,
       status,
+      draft: undefined,
       progress: {
         ...item.progress,
+        metric_type: language ? (language === 'english' ? 'WER' : 'CER') : item.progress.metric_type,
         latest: metrics,
         previous: previousMetrics,
         delta_vs_previous: deltaVsPrevious,
@@ -460,7 +897,9 @@ export class VaultService {
   static async getFileUrl(handle: VaultHandle, filename: string): Promise<string> {
     try {
       if (handle.kind === 'tauri') {
-        return convertFileSrc(await join(handle.path, filename));
+        const bytes = await readFile(await join(handle.path, filename));
+        const blob = new Blob([bytes], { type: audioMimeType(filename) });
+        return URL.createObjectURL(blob);
       }
       const dir = handle.handle as unknown as BrowserDirHandle;
       const fileHandle = await dir.getFileHandle(filename);
@@ -476,26 +915,7 @@ export class VaultService {
    * Detect language from SRT content
    */
   static detectLanguageFromSrt(content: string): DictationLanguage {
-    try {
-      const cues = parseSrt(content);
-      if (cues.length === 0) return 'chinese';
-
-      const samplesToCheck = Math.min(5, cues.length);
-      let chineseCharCount = 0;
-
-      for (let i = 0; i < samplesToCheck; i++) {
-        const text = cues[i].text;
-        const chineseChars = text.match(/[\u4e00-\u9fa5]/g);
-        if (chineseChars) {
-          chineseCharCount += chineseChars.length;
-        }
-      }
-
-      return chineseCharCount > 0 ? 'chinese' : 'english';
-    } catch (error) {
-      console.error('Error detecting language:', error);
-      return 'chinese';
-    }
+    return parseSubtitles(content).language;
   }
 
   /**
@@ -507,15 +927,7 @@ export class VaultService {
   ): Promise<{ items: PracticeItem[], language: DictationLanguage }> {
     try {
       const content = await this.readTextFile(handle, filename);
-      const language = this.detectLanguageFromSrt(content);
-
-      let items: PracticeItem[];
-      if (language === 'english') {
-        items = parseEnglishSrtToPracticeItems(content);
-      } else {
-        items = parseSrtToPracticeItems(content);
-      }
-
+      const { items, language } = parseSubtitles(content);
       return { items, language };
     } catch (error) {
       console.error(`Error parsing SRT file ${filename}:`, error);

@@ -17,12 +17,8 @@ registerHooks({
   },
 });
 
-const { normalize, generateDiff } = await import('../src/services/diffService.ts');
-const {
-  parseSrt,
-  parseSrtToPracticeItems,
-  parseEnglishSrtToPracticeItems,
-} = await import('../src/services/srtParserService.ts');
+const { normalize, generateDiff, isIgnoredChar } = await import('../src/services/diffService.ts');
+const { parseSubtitles } = await import('../src/services/srtParserService.ts');
 const { calculateWER, calculateCER } = await import('../src/services/metrics.ts');
 const { VaultService } = await import('../src/services/vaultService.ts');
 const { CONSENT_VERSION, generatePkce } = await import('../src/services/hodoiAuth.ts');
@@ -54,6 +50,24 @@ test('diffService normalizes punctuation and whitespace', () => {
   assert.equal(normalize('Hello, World! 你好，世界！'), 'helloworld你好世界');
 });
 
+test('diffService ignores smart quotes, dashes, brackets, currency and CJK punctuation consistently', () => {
+  const sample = '“Hi”—(it\'s) [ok] £5$ €¥ 你好，世界！《书》「读」';
+  const normalized = normalize(sample);
+  assert.equal(normalized, 'hiitsok5你好世界书读');
+  const filtered = Array.from(sample)
+    .filter((char) => !isIgnoredChar(char))
+    .join('')
+    .toLowerCase();
+  assert.equal(normalized, filtered);
+
+  for (const ch of ['’', '‘', '“', '”', '-', '–', '—', '(', ')', '[', ']', '£', '$', '€', '¥', '。', '，', '！', '？', '；', '：', '、', '（', '）', '《', '》', '「', '」', ' ', '\n']) {
+    assert.equal(isIgnoredChar(ch), true, `expected ignored: ${ch}`);
+  }
+  for (const ch of ['a', '你', '5', 'Z']) {
+    assert.equal(isIgnoredChar(ch), false, `expected kept: ${ch}`);
+  }
+});
+
 test('diffService reports correct, extra, and missing segments', () => {
   assert.deepEqual(generateDiff('Hello, world!', 'hello world'), [
     { text: 'helloworld', status: 'correct' },
@@ -73,27 +87,31 @@ test('diffService reports correct, extra, and missing segments', () => {
   }
 });
 
-test('srtParserService parses SRT cues with timestamps and pinyin', () => {
-  const cues = parseSrt(`1
-00:00:01,577 --> 00:00:02,277
-第一课
-Dì yī kè
+test('parseSubtitles parses BBC English SRT with and without Vietnamese translation', () => {
+  const { items, language } = parseSubtitles(`1
+00:00:07,867 --> 00:00:11,633
+Hello, this is 6 Minute English
+from BBC Learning English.
 
 2
-00:00:02,887 --> 00:00:05,407
-周末你有什么打算？
-Zhōumò nǐ yǒu shénme dǎsuàn?`);
-  assert.equal(cues.length, 2);
-  assert.equal(cues[0].id, 1);
-  assert.equal(cues[0].text, '第一课');
-  assert.equal(cues[0].pinyin, 'Dì yī kè');
-  assert.ok(Math.abs(cues[0].startTime - 1.577) < 0.0001);
-  assert.ok(Math.abs(cues[0].endTime - 2.277) < 0.0001);
-  assert.equal(cues[1].text, '周末你有什么打算？');
+00:00:12,000 --> 00:00:14,000
+I've been meaning to ask you for some advice about restaurants.
+Tôi định hỏi ý kiến cậu về mấy quán ăn.`);
+  assert.equal(language, 'english');
+  assert.equal(items.length, 2);
+  assert.equal(items[0].id, 'cue-1');
+  assert.ok(Math.abs(items[0].startTime - 7.867) < 0.0001);
+  assert.ok(Math.abs(items[0].endTime - 11.633) < 0.0001);
+  assert.equal(items[0].text, 'Hello, this is 6 Minute English from BBC Learning English.');
+  assert.equal(items[0].reading, undefined);
+  assert.equal(items[0].translation, undefined);
+  assert.equal(items[1].id, 'cue-2');
+  assert.equal(items[1].text, "I've been meaning to ask you for some advice about restaurants.");
+  assert.equal(items[1].translation, 'Tôi định hỏi ý kiến cậu về mấy quán ăn.');
 });
 
-test('srtParserService parses Chinese 4-line practice blocks', () => {
-  const items = parseSrtToPracticeItems(`00:01,577 --> 00:02,277
+test('parseSubtitles parses legacy 4-line Chinese SRT with MM:SS,mmm timestamps', () => {
+  const { items, language } = parseSubtitles(`00:01,577 --> 00:02,277
 第一课
 Dì yī kè
 Bài 1
@@ -102,31 +120,153 @@ Bài 1
 周末你有什么打算？
 Zhōumò nǐ yǒu shénme dǎsuàn?
 Cuối tuần bạn có dự định gì?`);
+  assert.equal(language, 'chinese');
   assert.equal(items.length, 2);
-  assert.equal(items[0].hanzi, '第一课');
-  assert.equal(items[0].pinyin, 'Dì yī kè');
-  assert.equal(items[0].vietnamese, 'Bài 1');
-  assert.ok(Math.abs(items[0].timestamp - 1.577) < 0.0001);
+  assert.equal(items[0].id, 'cue-1');
+  assert.equal(items[0].text, '第一课');
+  assert.equal(items[0].reading, 'Dì yī kè');
+  assert.equal(items[0].translation, 'Bài 1');
+  assert.ok(Math.abs(items[0].startTime - 1.577) < 0.0001);
   assert.ok(Math.abs(items[0].endTime - 2.277) < 0.0001);
-  assert.equal(items[1].vietnamese, 'Cuối tuần bạn có dự định gì?');
-  assert.throws(() => parseSrtToPracticeItems('00:01,000 --> 00:02,000\nonly two lines'), /4 lines/);
+  assert.equal(items[1].text, '周末你有什么打算？');
+  assert.equal(items[1].reading, 'Zhōumò nǐ yǒu shénme dǎsuàn?');
+  assert.equal(items[1].translation, 'Cuối tuần bạn có dự định gì?');
 });
 
-test('srtParserService parses English SRT with optional Vietnamese translation', () => {
-  const items = parseEnglishSrtToPracticeItems(`1
-00:00:00,690 --> 00:00:04,770
-I've been meaning to ask you for some advice about restaurants.
-Tôi định hỏi ý kiến cậu về mấy quán ăn.
+test('parseSubtitles parses standard Chinese SRT blocks with HH:MM:SS,mmm timestamps', () => {
+  const { items, language } = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+你好
 
 2
-00:00:04,770 --> 00:00:07,000
-Hello, this is 6 Minute English
-from BBC Learning English.`);
+00:00:02,000 --> 00:00:03,000
+谢谢
+Xièxie
+
+3
+00:00:03,000 --> 00:00:04,000
+我是中国人
+Wǒ shì zhōngguó rén
+
+4
+00:00:04,000 --> 00:00:05,000
+再见
+Tạm biệt
+
+5
+00:00:05,000 --> 00:00:06,000
+你好
+Xin chào`);
+  assert.equal(language, 'chinese');
+  assert.equal(items.length, 5);
+  assert.equal(items[0].text, '你好');
+  assert.equal(items[0].reading, undefined);
+  assert.equal(items[0].translation, undefined);
+  assert.equal(items[1].text, '谢谢');
+  assert.equal(items[1].reading, 'Xièxie');
+  assert.equal(items[1].translation, undefined);
+  assert.equal(items[2].text, '我是中国人');
+  assert.equal(items[2].reading, 'Wǒ shì zhōngguó rén');
+  assert.equal(items[2].translation, undefined);
+  assert.equal(items[3].text, '再见');
+  assert.equal(items[3].reading, undefined);
+  assert.equal(items[3].translation, 'Tạm biệt');
+  assert.equal(items[4].text, '你好');
+  assert.equal(items[4].reading, undefined);
+  assert.equal(items[4].translation, 'Xin chào');
+});
+
+test('parseSubtitles parses WebVTT with BOM, header blocks, inline tags, entities and cue settings', () => {
+  const { items, language } = parseSubtitles(`\uFEFFWEBVTT
+Kind: captions
+Language: en
+
+NOTE comment
+ignored
+
+STYLE
+::cue { color: white }
+
+cue-id
+00:00:01.000 --> 00:00:03.500 align:start position:0%
+<v Speaker>Hello &amp; welcome</v>
+<00:00:02.000>to the show
+
+2
+00:00:04.000 --> 00:00:06.000
+It&#39;s &lt;great&gt;{\\an8} &quot;today&quot;&nbsp;now`);
+  assert.equal(language, 'english');
   assert.equal(items.length, 2);
-  assert.equal(items[0].english, "I've been meaning to ask you for some advice about restaurants.");
-  assert.equal(items[0].vietnamese, 'Tôi định hỏi ý kiến cậu về mấy quán ăn.');
-  assert.equal(items[1].english, 'Hello, this is 6 Minute English from BBC Learning English.');
-  assert.equal(items[1].vietnamese, '');
+  assert.equal(items[0].text, 'Hello & welcome to the show');
+  assert.ok(Math.abs(items[0].startTime - 1) < 0.0001);
+  assert.ok(Math.abs(items[0].endTime - 3.5) < 0.0001);
+  assert.equal(items[1].text, 'It\'s <great> "today" now');
+  assert.equal(items[1].id, 'cue-2');
+});
+
+test('parseSubtitles normalizes bilingual English/Chinese and Chinese/English imports', () => {
+  const englishWithChinese = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+Hello world
+你好世界
+
+2
+00:00:02,000 --> 00:00:03,000
+Goodbye
+再见`);
+  assert.equal(englishWithChinese.language, 'english');
+  assert.equal(englishWithChinese.items[0].text, 'Hello world');
+  assert.equal(englishWithChinese.items[0].translation, '你好世界');
+  assert.equal(englishWithChinese.items[1].text, 'Goodbye');
+  assert.equal(englishWithChinese.items[1].translation, '再见');
+
+  const chineseWithEnglish = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+你好世界
+Hello world
+
+2
+00:00:02,000 --> 00:00:03,000
+再见
+Goodbye`);
+  assert.equal(chineseWithEnglish.language, 'chinese');
+  assert.equal(chineseWithEnglish.items[0].text, '你好世界');
+  assert.equal(chineseWithEnglish.items[0].translation, 'Hello world');
+  assert.equal(chineseWithEnglish.items[1].text, '再见');
+  assert.equal(chineseWithEnglish.items[1].translation, 'Goodbye');
+});
+
+test('parseSubtitles detects Pinyin and Vietnamese second lines on Chinese cues', () => {
+  const pinyin = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+谢谢
+Xièxie
+
+2
+00:00:02,000 --> 00:00:03,000
+我是中国人
+Wǒ shì zhōngguó rén`);
+  assert.equal(pinyin.language, 'chinese');
+  assert.equal(pinyin.items[0].reading, 'Xièxie');
+  assert.equal(pinyin.items[0].translation, undefined);
+  assert.equal(pinyin.items[1].reading, 'Wǒ shì zhōngguó rén');
+
+  const vietnamese = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+再见
+Tạm biệt
+
+2
+00:00:02,000 --> 00:00:03,000
+你好
+Xin chào`);
+  assert.equal(vietnamese.language, 'chinese');
+  assert.equal(vietnamese.items[0].translation, 'Tạm biệt');
+  assert.equal(vietnamese.items[1].translation, 'Xin chào');
+});
+
+test('parseSubtitles rejects files with no valid cues', () => {
+  assert.throws(() => parseSubtitles('WEBVTT\n\nNOTE only a note'), /No valid subtitle cues found/);
 });
 
 test('WER and CER math is correct and exposed by VaultService', () => {
@@ -136,6 +276,398 @@ test('WER and CER math is correct and exposed by VaultService', () => {
   assert.equal(calculateCER('你好世界', '你好世界'), 0);
   assert.equal(VaultService.calculateWER('a b c', 'a x c'), calculateWER('a b c', 'a x c'));
   assert.equal(VaultService.calculateCER('你好世界', '你好世'), calculateCER('你好世界', '你好世'));
+});
+
+test('VaultService.extractVideoIdFromItemId reads trailing 11-character video IDs', () => {
+  assert.equal(
+    VaultService.extractVideoIdFromItemId('the-psychology-of-gift-giving-6-minute-english_q_97OvHN0jQ'),
+    'q_97OvHN0jQ',
+  );
+  assert.equal(VaultService.extractVideoIdFromItemId('slug_dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(VaultService.extractVideoIdFromItemId('001'), undefined);
+  assert.equal(VaultService.extractVideoIdFromItemId('slug_short'), undefined);
+  assert.equal(VaultService.extractVideoIdFromItemId('slug_dQw4w9WgXcQextra'), undefined);
+});
+
+test('VaultService.attachYoutubeVideo preserves metadata and attaches or clears the video ID', () => {
+  const itemId = 'the-psychology-of-gift-giving-6-minute-english_q_97OvHN0jQ';
+  const progress = {
+    metric_type: 'WER',
+    latest: null,
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'none',
+  };
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    motivational_youtube_url: 'https://www.youtube.com/playlist?list=PL123',
+    items: [
+      {
+        id: itemId,
+        audio_file: `${itemId}.webm`,
+        subtitle_file: `${itemId}.srt`,
+        last_practiced: null,
+        status: 'pending',
+        progress,
+      },
+    ],
+  };
+
+  const attached = VaultService.attachYoutubeVideo(metadata, itemId, 'dQw4w9WgXcQ');
+  assert.equal(attached.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+  assert.equal(attached.items[0].id, itemId);
+  assert.equal(attached.items[0].audio_file, `${itemId}.webm`);
+  assert.deepEqual(attached.items[0].progress, progress);
+  assert.equal(attached.motivational_youtube_url, metadata.motivational_youtube_url);
+  assert.equal(attached.folder_path, metadata.folder_path);
+  assert.equal(attached.folder_display_name, metadata.folder_display_name);
+  assert.deepEqual(attached.completion_rules, metadata.completion_rules);
+  assert.equal(metadata.items[0].youtube_video_id, undefined);
+
+  const cleared = VaultService.attachYoutubeVideo(attached, itemId, undefined);
+  assert.equal(cleared.items[0].youtube_video_id, undefined);
+  assert.equal(cleared.items[0].id, itemId);
+  assert.equal(cleared.motivational_youtube_url, metadata.motivational_youtube_url);
+  assert.equal(attached.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+});
+
+test('VaultService.upsertYoutubeItem creates subtitle-only items and updates them without losing progress', () => {
+  const itemId = 'lesson_dQw4w9WgXcQ';
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [],
+  };
+
+  const created = VaultService.upsertYoutubeItem(metadata, {
+    id: itemId,
+    title: 'Original Title',
+    subtitle_file: `${itemId}.srt`,
+    youtube_video_id: 'dQw4w9WgXcQ',
+  });
+  assert.equal(created.items.length, 1);
+  assert.equal(created.items[0].id, itemId);
+  assert.equal(created.items[0].title, 'Original Title');
+  assert.equal(created.items[0].audio_file, null);
+  assert.equal(created.items[0].subtitle_file, `${itemId}.srt`);
+  assert.equal(created.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+  assert.equal(created.items[0].url_youtube, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(created.items[0].status, 'pending');
+  assert.equal(created.items[0].progress.latest, null);
+
+  const progress = {
+    metric_type: 'WER',
+    latest: {
+      timestamp: '2026-01-02T00:00:00.000Z',
+      accuracy_pct: 95,
+      wer: 0.05,
+      time_sec: 42,
+      wpm: 30,
+      hints_used: 0,
+    },
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'improving',
+  };
+  const practiced = {
+    ...created,
+    items: [
+      {
+        ...created.items[0],
+        last_practiced: '2026-01-02T00:00:00.000Z',
+        status: 'completed',
+        progress,
+      },
+    ],
+  };
+
+  const updated = VaultService.upsertYoutubeItem(practiced, {
+    id: itemId,
+    title: 'Updated Title',
+    subtitle_file: `${itemId}.srt`,
+    youtube_video_id: 'q_97OvHN0jQ',
+  });
+  assert.equal(updated.items.length, 1);
+  assert.equal(updated.items[0].title, 'Updated Title');
+  assert.equal(updated.items[0].youtube_video_id, 'q_97OvHN0jQ');
+  assert.equal(updated.items[0].url_youtube, 'https://www.youtube.com/watch?v=q_97OvHN0jQ');
+  assert.equal(updated.items[0].audio_file, null);
+  assert.equal(updated.items[0].status, 'completed');
+  assert.equal(updated.items[0].last_practiced, '2026-01-02T00:00:00.000Z');
+  assert.deepEqual(updated.items[0].progress, progress);
+});
+
+test('VaultService.removeVaultItem removes only the target item and preserves the rest', () => {
+  const progress = {
+    metric_type: 'WER',
+    latest: null,
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'none',
+  };
+  const makeItem = (id) => ({
+    id,
+    audio_file: `${id}.mp3`,
+    subtitle_file: `${id}.srt`,
+    last_practiced: null,
+    status: 'pending',
+    progress,
+  });
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [makeItem('keep-a'), makeItem('remove-me'), makeItem('keep-b')],
+  };
+
+  const updated = VaultService.removeVaultItem(metadata, 'remove-me');
+  assert.deepEqual(updated.items.map((item) => item.id), ['keep-a', 'keep-b']);
+  assert.deepEqual(updated.items[0], metadata.items[0]);
+  assert.deepEqual(updated.items[1], metadata.items[2]);
+  assert.equal(updated.folder_path, metadata.folder_path);
+  assert.equal(metadata.items.length, 3);
+  assert.notEqual(updated.updated_at, metadata.updated_at);
+});
+
+test('VaultService.updateItemDraft sanitizes draft bounds and preserves completed status', () => {
+  const progress = {
+    metric_type: 'WER',
+    latest: null,
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'none',
+  };
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [
+      {
+        id: 'pending-item',
+        audio_file: 'pending-item.mp3',
+        subtitle_file: 'pending-item.srt',
+        last_practiced: null,
+        status: 'pending',
+        progress,
+      },
+      {
+        id: 'completed-item',
+        audio_file: 'completed-item.mp3',
+        subtitle_file: 'completed-item.srt',
+        last_practiced: '2026-01-01T00:00:00.000Z',
+        status: 'completed',
+        progress,
+      },
+    ],
+  };
+  const updatedAt = '2026-01-02T00:00:00.000Z';
+
+  const updated = VaultService.updateItemDraft(metadata, 'pending-item', {
+    current_index: 99,
+    total_blocks: 5,
+    answered_indices: [3, 1, 1, -2, 5, 2.9],
+    hints_used: -3,
+    accumulated_time_sec: -5,
+    updated_at: updatedAt,
+  });
+
+  assert.equal(updated.items[0].status, 'practicing');
+  assert.deepEqual(updated.items[0].draft, {
+    current_index: 4,
+    total_blocks: 5,
+    answered_indices: [1, 2, 3],
+    hints_used: 0,
+    accumulated_time_sec: 0,
+    updated_at: updatedAt,
+  });
+  assert.equal(updated.items[1].status, 'completed');
+  assert.equal(metadata.items[0].status, 'pending');
+  assert.equal(metadata.items[0].draft, undefined);
+
+  const completed = VaultService.updateItemDraft(metadata, 'completed-item', {
+    current_index: 3,
+    total_blocks: 2,
+    answered_indices: [1],
+    hints_used: 2,
+    accumulated_time_sec: 12.5,
+    updated_at: updatedAt,
+  });
+  assert.equal(completed.items[1].status, 'completed');
+  assert.equal(completed.items[1].draft.current_index, 1);
+  assert.deepEqual(completed.items[1].draft.answered_indices, [1]);
+  assert.equal(completed.items[1].draft.hints_used, 2);
+  assert.equal(completed.items[1].draft.accumulated_time_sec, 12.5);
+
+  assert.equal(
+    VaultService.updateItemDraft(metadata, 'missing-item', {
+      current_index: 0,
+      total_blocks: 1,
+      answered_indices: [],
+      hints_used: 0,
+      accumulated_time_sec: 0,
+      updated_at: updatedAt,
+    }),
+    metadata,
+  );
+});
+
+test('VaultService.clearItemDraft removes draft and restores pending or completed status', () => {
+  const makeItem = (id, status, accuracy) => ({
+    id,
+    audio_file: `${id}.mp3`,
+    subtitle_file: `${id}.srt`,
+    last_practiced: null,
+    status,
+    progress: {
+      metric_type: 'WER',
+      latest: accuracy === null
+        ? null
+        : {
+            timestamp: '2026-01-01T00:00:00.000Z',
+            accuracy_pct: accuracy,
+            wer: 0,
+            time_sec: 10,
+            wpm: 20,
+            hints_used: 0,
+          },
+      previous: null,
+      delta_vs_previous: null,
+      trend: 'none',
+    },
+    draft: {
+      current_index: 1,
+      total_blocks: 3,
+      answered_indices: [0],
+      hints_used: 1,
+      accumulated_time_sec: 5,
+      updated_at: '2026-01-02T00:00:00.000Z',
+    },
+  });
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [
+      makeItem('draft-no-latest', 'practicing', null),
+      makeItem('draft-low', 'practicing', 50),
+      makeItem('draft-high', 'practicing', 95),
+    ],
+  };
+
+  const noLatest = VaultService.clearItemDraft(metadata, 'draft-no-latest');
+  assert.equal(noLatest.items[0].draft, undefined);
+  assert.equal(noLatest.items[0].status, 'pending');
+  assert.equal(metadata.items[0].draft.total_blocks, 3);
+
+  const low = VaultService.clearItemDraft(metadata, 'draft-low');
+  assert.equal(low.items[1].draft, undefined);
+  assert.equal(low.items[1].status, 'pending');
+
+  const high = VaultService.clearItemDraft(metadata, 'draft-high');
+  assert.equal(high.items[2].draft, undefined);
+  assert.equal(high.items[2].status, 'completed');
+
+  assert.equal(VaultService.clearItemDraft(metadata, 'missing-item'), metadata);
+});
+
+test('VaultService.updateItemProgress clears any existing draft when finishing a session', () => {
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [
+      {
+        id: 'lesson-1',
+        audio_file: 'lesson-1.mp3',
+        subtitle_file: 'lesson-1.srt',
+        last_practiced: null,
+        status: 'practicing',
+        progress: {
+          metric_type: 'WER',
+          latest: null,
+          previous: null,
+          delta_vs_previous: null,
+          trend: 'none',
+        },
+        draft: {
+          current_index: 2,
+          total_blocks: 4,
+          answered_indices: [0, 1],
+          hints_used: 1,
+          accumulated_time_sec: 30,
+          updated_at: '2026-01-02T00:00:00.000Z',
+        },
+      },
+    ],
+  };
+
+  const finished = VaultService.updateItemProgress(
+    metadata,
+    'lesson-1',
+    {
+      timestamp: '2026-01-03T00:00:00.000Z',
+      accuracy_pct: 100,
+      wer: 0,
+      time_sec: 45,
+      wpm: 30,
+      hints_used: 1,
+    },
+    'english',
+  );
+
+  assert.equal(finished.items[0].status, 'completed');
+  assert.equal(finished.items[0].draft, undefined);
+  assert.equal(metadata.items[0].draft.current_index, 2);
+});
+
+test('VaultService.renameRecentVault and removeRecentVault update recent vaults and cached metadata', () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+    removeItem: (key) => { store.delete(key); },
+  };
+  try {
+    store.set('recent_vaults', JSON.stringify([
+      { folderPath: '/vaults/a', displayName: 'A', lastUsed: '2026-01-01T00:00:00.000Z' },
+      { folderPath: '/vaults/b', displayName: 'B', lastUsed: '2026-01-02T00:00:00.000Z' },
+    ]));
+    store.set('vault_metadata_/vaults/a', '{"folder_path":"/vaults/a"}');
+
+    VaultService.renameRecentVault('/vaults/a', 'Renamed A');
+    assert.deepEqual(VaultService.getRecentVaults().map((vault) => vault.displayName), ['Renamed A', 'B']);
+    assert.equal(VaultService.loadVaultMetadataFromStorage('/vaults/a').folder_path, '/vaults/a');
+
+    const updated = VaultService.removeRecentVault('/vaults/a');
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].folderPath, '/vaults/b');
+    assert.deepEqual(VaultService.getRecentVaults().map((vault) => vault.folderPath), ['/vaults/b']);
+    assert.equal(store.has('vault_metadata_/vaults/a'), false);
+    assert.equal(VaultService.loadVaultMetadataFromStorage('/vaults/a'), null);
+  } finally {
+    delete globalThis.localStorage;
+  }
 });
 
 test('hashActivityId returns a SHA-256 hex prefix and never the raw path', async () => {

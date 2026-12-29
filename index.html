@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <title>HODOI Dictation</title>
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('dictation-theme') === 'light' ? 'light' : 'dark';
+      } catch {}
+    </script>
   </head>
   <body class="bg-brand-primary text-brand-text">
     <div id="root"></div>

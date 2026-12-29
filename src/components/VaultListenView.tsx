@@ -1,0 +1,444 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PracticeSet, VaultMetadata, VaultItem } from '../types';
+import YoutubeDictationPlayer, { type YoutubeDictationPlayerHandle } from './YoutubeDictationPlayer';
+import FullAudioLyricsView from './FullAudioLyricsView';
+import { useI18n } from '../i18n';
+import { MusicalNoteIcon } from './icons';
+
+interface VaultListenViewProps {
+  practiceSet: PracticeSet;
+  mediaUrl: string | null;
+  vaultMetadata: VaultMetadata;
+  vaultItem: VaultItem;
+  onReset: () => void;
+  onSwitchToDictation: () => void;
+  focusMode: boolean;
+  onToggleFocusMode: () => void;
+}
+
+const VaultListenView: React.FC<VaultListenViewProps> = ({
+  practiceSet,
+  mediaUrl,
+  vaultMetadata,
+  vaultItem,
+  onReset,
+  onSwitchToDictation,
+  focusMode,
+  onToggleFocusMode,
+}) => {
+  const { t } = useI18n();
+  const videoId = vaultItem.youtube_video_id;
+  const hasLocalAudio = Boolean(mediaUrl);
+  const fallbackDuration = practiceSet.items[practiceSet.items.length - 1]?.endTime || 0;
+
+  const [mediaMode, setMediaMode] = useState<'video' | 'audio'>(() => (videoId ? 'video' : 'audio'));
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(fallbackDuration);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMediaReady, setIsMediaReady] = useState(false);
+  const [ytReady, setYtReady] = useState(false);
+  const [ytError, setYtError] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+
+  const [isMuted, setIsMuted] = useState(() => JSON.parse(localStorage.getItem('dictation-isMuted') || 'false'));
+  const [volume, setVolume] = useState(() => parseFloat(localStorage.getItem('dictation-volume') || '1'));
+  const [volumeBoost, setVolumeBoost] = useState(() => parseFloat(localStorage.getItem('dictation-volumeBoost') || '1'));
+  const [playbackSpeed, setPlaybackSpeed] = useState(() => parseFloat(localStorage.getItem('dictation-playbackSpeed') || '1'));
+
+  const mediaRef = useRef<HTMLAudioElement>(null);
+  const ytPlayerRef = useRef<YoutubeDictationPlayerHandle>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem('dictation-isMuted', JSON.stringify(isMuted));
+    localStorage.setItem('dictation-volume', volume.toString());
+    localStorage.setItem('dictation-volumeBoost', volumeBoost.toString());
+    localStorage.setItem('dictation-playbackSpeed', playbackSpeed.toString());
+  }, [isMuted, volume, volumeBoost, playbackSpeed]);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media || !isMediaReady || mediaMode !== 'audio') return;
+
+    if (volumeBoost > 1 && !audioContextRef.current) {
+      try {
+        const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const source = audioContext.createMediaElementSource(media);
+        const gainNode = audioContext.createGain();
+
+        source.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+
+        audioContextRef.current = audioContext;
+        sourceNodeRef.current = source;
+        gainNodeRef.current = gainNode;
+      } catch (e) {
+        console.error('Failed to setup Web Audio API for volume boost:', e);
+      }
+    }
+
+    if (gainNodeRef.current) {
+      gainNodeRef.current.gain.value = isMuted ? 0 : volumeBoost;
+      media.volume = volume;
+    } else {
+      media.volume = isMuted ? 0 : volume;
+    }
+
+    media.muted = false;
+    media.playbackRate = playbackSpeed;
+  }, [isMuted, volume, volumeBoost, playbackSpeed, isMediaReady, mediaMode]);
+
+  useEffect(() => {
+    return () => {
+      if (audioContextRef.current) {
+        audioContextRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const media = mediaRef.current;
+    if (!media) return;
+
+    const handleTimeUpdate = () => setCurrentTime(media.currentTime);
+    const handleLoadedMetadata = () => {
+      setIsMediaReady(true);
+      if (Number.isFinite(media.duration)) setDuration(media.duration);
+    };
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+    const handleEnded = () => setIsPlaying(false);
+
+    media.addEventListener('timeupdate', handleTimeUpdate);
+    media.addEventListener('loadedmetadata', handleLoadedMetadata);
+    media.addEventListener('play', handlePlay);
+    media.addEventListener('pause', handlePause);
+    media.addEventListener('ended', handleEnded);
+
+    if (media.readyState >= 1) {
+      setIsMediaReady(true);
+      if (Number.isFinite(media.duration)) setDuration(media.duration);
+    }
+
+    return () => {
+      media.removeEventListener('timeupdate', handleTimeUpdate);
+      media.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      media.removeEventListener('play', handlePlay);
+      media.removeEventListener('pause', handlePause);
+      media.removeEventListener('ended', handleEnded);
+    };
+  }, [mediaUrl]);
+
+  useEffect(() => {
+    if (mediaMode !== 'video' || !ytReady) return;
+    ytPlayerRef.current?.setPlaybackRate(playbackSpeed);
+    ytPlayerRef.current?.setVolume(volume, isMuted || volume === 0);
+  }, [mediaMode, ytReady, playbackSpeed, volume, isMuted]);
+
+  useEffect(() => {
+    if (mediaMode !== 'video' || !isPlaying) return;
+    let rafId = 0;
+    const tick = () => {
+      const player = ytPlayerRef.current;
+      if (!player) return;
+      setCurrentTime(player.getCurrentTime());
+      const nextDuration = player.getDuration();
+      if (nextDuration > 0) setDuration(nextDuration);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [mediaMode, isPlaying]);
+
+  useEffect(() => {
+    return () => {
+      mediaRef.current?.pause();
+    };
+  }, []);
+
+  const activeIndex = useMemo(() => {
+    for (let i = practiceSet.items.length - 1; i >= 0; i--) {
+      if (currentTime >= practiceSet.items[i].startTime) return i;
+    }
+    return -1;
+  }, [practiceSet.items, currentTime]);
+
+  const handleYtReady = useCallback(() => {
+    setYtReady(true);
+    const player = ytPlayerRef.current;
+    const nextDuration = player?.getDuration ? Number(player.getDuration()) || 0 : 0;
+    if (nextDuration > 0) setDuration(nextDuration);
+  }, []);
+
+  const handleTogglePlayback = useCallback(() => {
+    if (mediaMode === 'video') {
+      if (!ytReady) return;
+      if (isPlaying) ytPlayerRef.current?.pause();
+      else ytPlayerRef.current?.play();
+      return;
+    }
+    const media = mediaRef.current;
+    if (!media) return;
+    if (media.paused) {
+      media.play().catch((e) => {
+        console.error('Media playback failed:', e);
+        setMediaError(t('practice.mediaPlayError'));
+      });
+    } else {
+      media.pause();
+    }
+  }, [mediaMode, isPlaying, ytReady, t]);
+
+  const handleSeek = useCallback((time: number) => {
+    if (mediaMode === 'video') {
+      const player = ytPlayerRef.current;
+      if (!player) return;
+      player.seekTo(time);
+      player.play();
+      setCurrentTime(time);
+      return;
+    }
+    const media = mediaRef.current;
+    if (!media) return;
+    const max = Number.isFinite(media.duration) ? media.duration : Infinity;
+    const target = Math.max(0, Math.min(time, max));
+    media.currentTime = target;
+    setCurrentTime(target);
+    if (media.paused) {
+      media.play().catch((e) => console.error('Media playback failed:', e));
+    }
+  }, [mediaMode]);
+
+  const handlePrevLine = useCallback(() => {
+    const items = practiceSet.items;
+    if (!items.length) return;
+    const index = activeIndex <= 0 ? 0 : activeIndex - 1;
+    handleSeek(items[index].startTime);
+  }, [activeIndex, practiceSet.items, handleSeek]);
+
+  const handleNextLine = useCallback(() => {
+    const items = practiceSet.items;
+    if (!items.length) return;
+    const index = activeIndex < 0 ? 0 : Math.min(items.length - 1, activeIndex + 1);
+    handleSeek(items[index].startTime);
+  }, [activeIndex, practiceSet.items, handleSeek]);
+
+  const seekBy = useCallback((delta: number) => {
+    if (mediaMode === 'video') {
+      const player = ytPlayerRef.current;
+      if (!player) return;
+      const max = duration > 0 ? duration : Infinity;
+      const target = Math.max(0, Math.min(player.getCurrentTime() + delta, max));
+      player.seekTo(target);
+      setCurrentTime(target);
+      return;
+    }
+    const media = mediaRef.current;
+    if (!media) return;
+    const max = Number.isFinite(media.duration) ? media.duration : Infinity;
+    const target = Math.max(0, Math.min(media.currentTime + delta, max));
+    media.currentTime = target;
+    setCurrentTime(target);
+  }, [mediaMode, duration]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const activeElement = document.activeElement as HTMLElement | null;
+      const tag = activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (event.key === ' ') {
+        event.preventDefault();
+        handleTogglePlayback();
+        return;
+      }
+      if (event.altKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        seekBy(-5);
+        return;
+      }
+      if (event.altKey && event.key === 'ArrowRight') {
+        event.preventDefault();
+        seekBy(5);
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        handlePrevLine();
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        handleNextLine();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleTogglePlayback, seekBy, handlePrevLine, handleNextLine]);
+
+  const handleSwitchMedia = (next: 'video' | 'audio') => {
+    if (next === mediaMode) return;
+    if (next === 'video') {
+      mediaRef.current?.pause();
+      setYtError(null);
+      setYtReady(false);
+    } else {
+      ytPlayerRef.current?.pause();
+      setYtReady(false);
+    }
+    setIsPlaying(false);
+    setCurrentTime(0);
+    if (next === 'audio' && mediaRef.current && Number.isFinite(mediaRef.current.duration)) {
+      setDuration(mediaRef.current.duration);
+    } else {
+      setDuration(fallbackDuration);
+    }
+    setMediaMode(next);
+  };
+
+  const handleVolumeChange = (newVolume: number) => {
+    setVolume(newVolume);
+    if (newVolume > 0) setIsMuted(false);
+  };
+
+  const handleToggleMute = () => {
+    if (isMuted || volume === 0) {
+      setIsMuted(false);
+      if (volume === 0) setVolume(0.5);
+    } else {
+      setIsMuted(true);
+    }
+  };
+
+  const handleSpeedChange = (newSpeed: number) => {
+    setPlaybackSpeed(newSpeed);
+    if (mediaRef.current) mediaRef.current.playbackRate = newSpeed;
+  };
+
+  const cycleVolumeBoost = () => {
+    if (mediaMode === 'video') return;
+    setVolumeBoost(prev => {
+      if (prev < 1.25) return 1.5;
+      if (prev < 1.75) return 2;
+      return 1;
+    });
+  };
+
+  const pauseAll = () => {
+    mediaRef.current?.pause();
+    ytPlayerRef.current?.pause();
+  };
+
+  const activeLine = activeIndex >= 0 ? practiceSet.items[activeIndex] : null;
+  const title = vaultItem.title || vaultItem.id;
+
+  let mediaNode: React.ReactNode;
+  if (mediaMode === 'video' && videoId) {
+    mediaNode = (
+      <div className="space-y-2">
+        <div className="w-full rounded-2xl overflow-hidden bg-black shadow-[0_24px_64px_rgba(0,0,0,0.75)] ring-1 ring-white/10">
+          <YoutubeDictationPlayer
+            ref={ytPlayerRef}
+            videoId={videoId}
+            playbackRate={playbackSpeed}
+            volume={volume}
+            muted={isMuted || volume === 0}
+            onReady={handleYtReady}
+            onPlayingChange={(playing) => setIsPlaying(playing)}
+            onError={(message) => setYtError(message)}
+          />
+        </div>
+        {ytError && (
+          <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+            {ytError}
+          </div>
+        )}
+      </div>
+    );
+  } else {
+    mediaNode = (
+      <div className="space-y-2">
+        <div className="relative aspect-video w-full rounded-2xl overflow-hidden border border-white/[0.08] bg-black shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(56,189,248,0.24),transparent_55%),radial-gradient(circle_at_75%_80%,rgba(16,185,129,0.18),transparent_50%),linear-gradient(135deg,#141418,#050507)]" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="w-16 h-16 rounded-full border border-white/[0.08] bg-black/40 flex items-center justify-center">
+              <MusicalNoteIcon className="w-7 h-7 text-white/70" />
+            </div>
+            {activeLine && (
+              <p className="max-w-md text-sm sm:text-base font-medium text-white/75 line-clamp-2">{activeLine.text}</p>
+            )}
+          </div>
+        </div>
+        {mediaError && (
+          <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+            {mediaError}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="lg:h-full flex flex-col">
+      {mediaUrl && (
+        <audio
+          ref={mediaRef}
+          src={mediaUrl}
+          onCanPlay={() => {
+            setMediaError(null);
+            setIsMediaReady(true);
+          }}
+          onError={() => {
+            const code = mediaRef.current?.error?.code;
+            setMediaError(
+              t('practice.mediaDecodeError', {
+                file: vaultItem.audio_file || 'audio',
+                code: code ?? t('practice.mediaErrorUnknown'),
+              })
+            );
+          }}
+          className="hidden"
+        />
+      )}
+
+      <FullAudioLyricsView
+        items={practiceSet.items}
+        activeIndex={activeIndex}
+        currentTime={currentTime}
+        duration={duration}
+        isPlaying={isPlaying}
+        isMuted={isMuted}
+        volume={volume}
+        volumeBoost={volumeBoost}
+        playbackSpeed={playbackSpeed}
+        title={title}
+        vaultName={vaultMetadata.folder_display_name}
+        mediaMode={mediaMode}
+        canSwitchMedia={Boolean(videoId && hasLocalAudio)}
+        mediaNode={mediaNode}
+        onTogglePlayback={handleTogglePlayback}
+        onSeek={handleSeek}
+        onPrevLine={handlePrevLine}
+        onNextLine={handleNextLine}
+        onToggleMute={handleToggleMute}
+        onVolumeChange={handleVolumeChange}
+        onSpeedChange={handleSpeedChange}
+        onCycleVolumeBoost={cycleVolumeBoost}
+        onSwitchMedia={handleSwitchMedia}
+        onReset={() => {
+          pauseAll();
+          onReset();
+        }}
+        onSwitchToDictation={() => {
+          pauseAll();
+          onSwitchToDictation();
+        }}
+        focusMode={focusMode}
+        onToggleFocusMode={onToggleFocusMode}
+      />
+    </div>
+  );
+};
+
+export default VaultListenView;

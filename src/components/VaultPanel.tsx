@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { VaultMetadata, VaultItem, VaultItemStatus, PracticeSet } from '../types';
+import { VaultMetadata, VaultItem, PracticeSet } from '../types';
 import { VaultService, type VaultHandle } from '../services/vaultService';
 import { validateYouTubeUrl } from '../services/youtubeService';
 import { isTauri } from '../services/runtime';
@@ -7,8 +7,6 @@ import YoutubeImportModal from './YoutubeImportModal';
 import CatHeatmap from './CatHeatmap';
 import type { YoutubeImportResult } from '../services/youtubeImportService';
 import {
-  CheckCircleIcon,
-  ClockIcon,
   PlayIcon,
   PencilIcon,
   ChartBarIcon,
@@ -202,25 +200,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     }
   }, [editingYouTube, tempYouTubeUrl, youTubeValidation, metadata, vaultHandle, onUpdateMetadata, closeYouTubeEditor]);
 
-  const getStatusIcon = (status: VaultItemStatus) => {
-    switch (status) {
-      case 'completed':
-        return <CheckCircleIcon className="w-4 h-4 text-brand-success shrink-0" />;
-      case 'practicing':
-        return <ClockIcon className="w-4 h-4 text-brand-warning shrink-0" />;
-      default:
-        return <ClockIcon className="w-4 h-4 text-brand-text-dim shrink-0" />;
-    }
-  };
-
   const getTrendIcon = (trend: string) => {
     switch (trend) {
       case 'improving':
-        return <TrendingUpIcon className="w-4 h-4 text-brand-success shrink-0" />;
+        return <TrendingUpIcon className="w-3.5 h-3.5 text-brand-success shrink-0" />;
       case 'declining':
-        return <TrendingDownIcon className="w-4 h-4 text-brand-error shrink-0" />;
+        return <TrendingDownIcon className="w-3.5 h-3.5 text-brand-error shrink-0" />;
       case 'stable':
-        return <MinusIcon className="w-4 h-4 text-brand-warning shrink-0" />;
+        return <MinusIcon className="w-3.5 h-3.5 text-brand-warning shrink-0" />;
       default:
         return null;
     }
@@ -228,7 +215,13 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return 'Never';
-    return new Date(dateString).toLocaleDateString();
+    const date = new Date(dateString);
+    const now = new Date();
+    const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+    const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Yesterday';
+    return date.toLocaleDateString();
   };
 
   const formatTime = (seconds: number) => {
@@ -265,7 +258,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       ? 'text-brand-error bg-rose-500/10 border-rose-500/20'
       : 'text-brand-text-dim bg-white/5 border-white/10';
     return (
-      <span className={`rounded-full border px-1.5 py-0.5 font-medium tabular-nums ${colorClass}`}>
+      <span className={`rounded-full border px-2 py-0.5 font-medium tabular-nums ${colorClass}`}>
         {label} {value > 0 ? '+' : ''}{rounded}{suffix}
       </span>
     );
@@ -273,7 +266,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="sticky top-0 z-20 -mt-5 -mx-4 sm:-mx-6 lg:-mx-8 mb-5 border-b border-white/10 bg-brand-primary/95 backdrop-blur px-4 sm:px-6 lg:px-8 py-3">
+      <div className="sticky top-0 z-20 -mt-6 -mx-5 sm:-mx-7 lg:-mx-9 mb-6 border-b border-white/[0.06] bg-[#08080A]/80 backdrop-blur-xl px-5 sm:px-7 lg:px-9 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {editingDisplayName ? (
@@ -282,7 +275,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="text-base font-semibold text-white bg-brand-secondary border border-white/15 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-accent"
+                  className="text-base font-semibold text-white bg-white/[0.04] border border-white/[0.12] rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-accent/40"
                   autoFocus
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleSaveDisplayName();
@@ -291,29 +284,29 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 />
                 <button
                   onClick={handleSaveDisplayName}
-                  className="px-3 py-1.5 bg-brand-accent text-brand-primary font-semibold rounded-lg text-xs"
+                  className="px-3 py-1.5 bg-white text-black font-semibold rounded-full text-xs"
                 >
                   Save
                 </button>
                 <button
                   onClick={handleCancelEdit}
-                  className="px-3 py-1.5 bg-brand-elevated border border-white/10 rounded-lg text-xs text-white"
+                  className="px-3 py-1.5 bg-white/[0.06] border border-white/[0.08] rounded-full text-xs text-white"
                 >
                   Cancel
                 </button>
               </div>
             ) : (
               <>
-                <h1 className="text-base sm:text-lg font-semibold text-white truncate">{metadata.folder_display_name}</h1>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">{metadata.folder_display_name}</h1>
                 <button
                   onClick={() => setEditingDisplayName(true)}
-                  className="p-1 hover:bg-white/5 rounded-md transition-colors shrink-0"
+                  className="p-1.5 hover:bg-white/[0.06] rounded-full transition-colors shrink-0"
                   title="Edit vault name"
                 >
                   <PencilIcon className="w-4 h-4 text-brand-text-dim hover:text-white" />
                 </button>
                 <span
-                  className="hidden md:inline-flex max-w-[320px] truncate rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[11px] text-brand-text-dim font-mono"
+                  className="hidden md:inline-flex max-w-[320px] truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[11px] text-brand-text-dim font-mono"
                   title={metadata.folder_path}
                 >
                   {metadata.folder_path}
@@ -327,7 +320,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               onClick={() => setShowImportModal(true)}
               disabled={!canImportFromYouTube}
               title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-accent text-brand-primary text-sm font-semibold rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 bg-white text-black text-sm font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
             >
               <PlusIcon className="w-4 h-4" />
               Import YouTube
@@ -335,14 +328,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <button
               onClick={handleRescan}
               disabled={rescanLoading}
-              className="flex items-center gap-1.5 px-3 py-2 bg-brand-secondary border border-white/10 hover:border-brand-accent/40 rounded-lg font-medium text-sm text-white disabled:opacity-60 transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
             >
               {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
               {rescanLoading ? 'Rescanning...' : 'Rescan'}
             </button>
             <button
               onClick={() => handleStartEditYouTube({ type: 'default' })}
-              className="relative flex items-center gap-1.5 px-3 py-2 bg-brand-secondary border border-white/10 hover:border-brand-accent/40 rounded-lg text-sm text-brand-text-dim hover:text-white transition-colors"
+              className="relative flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
               title={metadata.motivational_youtube_url ? metadata.motivational_youtube_url : 'Set motivational video'}
             >
               <VideoCameraIcon className="w-4 h-4" />
@@ -353,41 +346,41 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             </button>
             <button
               onClick={onBackToVaultSelector}
-              className="lg:hidden px-3 py-2 bg-brand-secondary border border-white/10 hover:border-white/20 rounded-lg text-sm text-brand-text-dim hover:text-white transition-colors"
+              className="lg:hidden px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
             >
               All Vaults
             </button>
           </div>
         </div>
         {actionError && (
-          <div className="mt-3 p-2.5 bg-rose-950/40 border border-rose-500/40 rounded-lg text-xs text-rose-200">
+          <div className="mt-3 p-3 bg-rose-950/40 border border-rose-500/40 rounded-xl text-xs text-rose-200">
             {actionError}
           </div>
         )}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-5">
-        <section className="xl:col-span-5 rounded-xl border border-white/10 bg-brand-secondary p-4 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-6">
+        <section className="xl:col-span-5 rounded-2xl bg-white/[0.035] border border-white/[0.07] p-5 space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-3">
-            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Total</div>
+            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Total</div>
               <div className="text-2xl font-bold text-white tabular-nums">{stats.total}</div>
             </div>
-            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Completed</div>
+            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Completed</div>
               <div className="text-2xl font-bold text-brand-success tabular-nums">{stats.completed}</div>
             </div>
-            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Pending</div>
+            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Pending</div>
               <div className="text-2xl font-bold text-brand-warning tabular-nums">{stats.pending}</div>
             </div>
-            <div className="rounded-lg border border-white/5 bg-brand-primary/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-brand-text-dim">Progress</div>
+            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Progress</div>
               <div className="text-2xl font-bold text-brand-accent tabular-nums">{completionRate.toFixed(1)}%</div>
             </div>
           </div>
           <div>
-            <div className="w-full bg-brand-primary rounded-full h-2 overflow-hidden">
+            <div className="w-full bg-white/[0.06] rounded-full h-2 overflow-hidden">
               <div
                 className="bg-brand-success h-full rounded-full transition-all duration-500 ease-out"
                 style={{ width: `${completionRate}%` }}
@@ -411,8 +404,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         </section>
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <div className="flex gap-1 bg-brand-secondary border border-white/10 p-1 rounded-lg w-fit">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+        <div className="flex gap-1.5 p-1 rounded-full bg-white/[0.04] border border-white/[0.07] w-fit">
           {[
             { key: 'all', label: 'All', count: stats.total },
             { key: 'pending', label: 'Pending', count: stats.pending },
@@ -421,10 +414,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <button
               key={tab.key}
               onClick={() => setFilter(tab.key as any)}
-              className={`px-3 py-1.5 rounded-md font-semibold text-xs transition-colors ${
+              className={`px-4 py-1.5 rounded-full font-semibold text-xs transition-colors ${
                 filter === tab.key
-                  ? 'bg-brand-accent text-brand-primary'
-                  : 'text-brand-text-dim hover:text-white hover:bg-white/5'
+                  ? 'bg-white text-black font-semibold'
+                  : 'text-brand-text-dim hover:text-white'
               }`}
             >
               {tab.label} ({tab.count})
@@ -437,12 +430,12 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search items..."
           aria-label="Search items"
-          className="w-full sm:w-64 px-3 py-2 bg-brand-secondary border border-white/10 rounded-lg text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/50"
+          className="w-full sm:w-72 px-4 py-2 rounded-full bg-white/[0.05] border border-white/[0.08] text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/30"
         />
       </div>
 
       {metadata.items.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/15 bg-brand-secondary/50 p-10 text-center space-y-4">
+        <div className="rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.025] p-12 text-center space-y-4">
           <FolderOpenIcon className="w-12 h-12 mx-auto text-brand-text-dim/60" />
           <div>
             <p className="text-lg font-semibold text-white">This vault is empty</p>
@@ -455,7 +448,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               onClick={() => setShowImportModal(true)}
               disabled={!canImportFromYouTube}
               title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
-              className="flex items-center gap-2 px-4 py-2 bg-brand-accent text-brand-primary font-semibold text-sm rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-2 px-5 py-2.5 bg-white text-black font-semibold text-sm rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
             >
               <PlusIcon className="w-4 h-4" />
               Import YouTube
@@ -463,51 +456,58 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <button
               onClick={handleRescan}
               disabled={rescanLoading}
-              className="px-4 py-2 bg-brand-secondary border border-white/10 hover:border-brand-accent/40 rounded-lg font-medium text-sm text-white disabled:opacity-60"
+              className="px-5 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60"
             >
               {rescanLoading ? 'Rescanning...' : 'Rescan'}
             </button>
           </div>
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="rounded-xl border border-white/10 bg-brand-secondary/50 p-10 text-center text-brand-text-dim">
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-12 text-center text-brand-text-dim">
           <ChartBarIcon className="w-10 h-10 mx-auto mb-3 opacity-40" />
           <p className="text-sm">No items match your filter or search.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
           {filteredItems.map((item) => {
             const latest = item.progress.latest;
             const delta = item.progress.delta_vs_previous;
             const title = item.title || item.id;
             const statusLabel = item.status === 'completed' ? 'Completed' : 'Pending';
             const statusBadgeClass = item.status === 'completed'
-              ? 'bg-brand-success/15 text-brand-success border-brand-success/30'
-              : 'bg-slate-900/70 text-brand-text-dim border-white/10';
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+              : 'bg-black/55 text-white/75 border-white/10';
             return (
               <div
                 key={item.id}
-                className={`rounded-xl border overflow-hidden flex flex-col transition-colors ${
+                className={`group rounded-2xl p-3.5 transition-all duration-200 flex flex-col ${
                   highlightedItemId === item.id
-                    ? 'border-brand-accent ring-2 ring-brand-accent/30 bg-brand-secondary'
-                    : 'border-white/10 bg-brand-secondary hover:border-white/20'
+                    ? 'border-brand-accent/60 ring-2 ring-brand-accent/20 bg-white/[0.06] border'
+                    : 'bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.06] hover:border-white/[0.12]'
                 }`}
               >
                 {item.youtube_video_id ? (
-                  <div className="relative aspect-video bg-black group">
+                  <div className="relative aspect-video rounded-xl overflow-hidden bg-black mb-3">
                     <img
                       src={`https://i.ytimg.com/vi/${item.youtube_video_id}/hqdefault.jpg`}
                       alt=""
-                      className="absolute inset-0 h-full w-full object-cover"
+                      className="absolute inset-0 h-full w-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
                       loading="lazy"
                     />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/20 pointer-events-none" />
+                    <span className={`pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-md ${statusBadgeClass}`}>
+                      {statusLabel}
+                    </span>
+                    <span className="pointer-events-none absolute top-2.5 right-2.5 z-20 inline-flex items-center rounded-full border border-white/10 bg-black/50 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-md">
+                      YouTube
+                    </span>
                     <button
                       onClick={() => handleStartPracticeItem(item)}
                       disabled={loadingItem === item.id}
-                      className="group absolute inset-0 flex items-center justify-center bg-linear-to-t from-black/80 via-black/20 to-black/50 disabled:cursor-wait"
+                      className="absolute inset-0 z-10 flex items-end justify-end p-3 disabled:cursor-wait"
                       aria-label={`Start practice: ${title}`}
                     >
-                      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-brand-primary shadow-lg transition-transform group-hover:scale-110">
+                      <span className="flex w-11 h-11 items-center justify-center rounded-full bg-white text-black shadow-xl hover:scale-105 transition-all">
                         {loadingItem === item.id ? (
                           <SpinnerIcon className="w-5 h-5" />
                         ) : (
@@ -515,97 +515,79 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                         )}
                       </span>
                     </button>
-                    <span className={`pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}>
-                      {statusLabel}
-                    </span>
-                    <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center rounded-full border border-rose-400/30 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-100 backdrop-blur-sm">
-                      YouTube
-                    </span>
                   </div>
                 ) : (
-                  <div className="relative h-28 overflow-hidden bg-linear-to-br from-slate-800 via-slate-900 to-black">
-                    <div className="absolute inset-0 flex items-center justify-center opacity-15">
-                      <MusicalNoteIcon className="w-16 h-16 text-brand-accent" />
+                  <div className="relative aspect-video rounded-xl overflow-hidden bg-black mb-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(56,189,248,0.22),transparent_55%),radial-gradient(circle_at_75%_80%,rgba(16,185,129,0.16),transparent_50%),linear-gradient(135deg,#141418,#050507)]" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-16 h-16 rounded-full border border-white/[0.08] bg-black/40 flex items-center justify-center">
+                        <MusicalNoteIcon className="w-7 h-7 text-white/70" />
+                      </div>
                     </div>
-                    <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-black/30" />
-                    <span className={`pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClass}`}>
+                    <span className={`pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-md ${statusBadgeClass}`}>
                       {statusLabel}
-                    </span>
-                    <span className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center rounded-full border border-brand-accent/30 bg-brand-accent/10 px-2 py-0.5 text-[10px] font-semibold text-brand-accent backdrop-blur-sm">
-                      Offline Audio
                     </span>
                     <button
                       onClick={() => handleStartEditYouTube({ type: 'item', itemId: item.id })}
-                      className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/50 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-sm hover:border-brand-accent/50 hover:text-brand-accent transition-colors"
+                      className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/50 px-2.5 py-1 text-[10px] font-semibold text-white/80 backdrop-blur-md hover:border-white/25 hover:text-white transition-colors"
                       title="Attach YouTube video link"
                     >
                       <LinkIcon className="w-3 h-3" />
                       Attach video
                     </button>
+                    <span className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center rounded-full border border-white/10 bg-black/50 px-2.5 py-0.5 text-[10px] font-semibold text-brand-accent backdrop-blur-md">
+                      Offline Audio
+                    </span>
+                    <button
+                      onClick={() => handleStartPracticeItem(item)}
+                      disabled={loadingItem === item.id}
+                      className="absolute inset-0 z-10 flex items-end justify-end p-3 disabled:cursor-wait"
+                      aria-label={`Start practice: ${title}`}
+                    >
+                      <span className="flex w-11 h-11 items-center justify-center rounded-full bg-white text-black shadow-xl hover:scale-105 transition-all">
+                        {loadingItem === item.id ? (
+                          <SpinnerIcon className="w-5 h-5" />
+                        ) : (
+                          <PlayIcon className="w-5 h-5 ml-0.5" />
+                        )}
+                      </span>
+                    </button>
                   </div>
                 )}
 
-                <div className="p-4 flex flex-col gap-3 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 min-w-0">
-                      {getStatusIcon(item.status)}
-                      <h3 className="text-sm font-semibold text-white line-clamp-2" title={title}>{title}</h3>
-                    </div>
-                    {getTrendIcon(item.progress.trend)}
-                  </div>
-
-                  <div className="text-[11px] text-brand-text-dim space-y-0.5">
-                    {item.youtube_video_id ? (
-                      <>
-                        <div className="truncate" title={item.subtitle_file}>Subtitles: {item.subtitle_file}</div>
-                        {item.audio_file && (
-                          <div className="truncate" title={item.audio_file}>Offline audio available</div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="truncate" title={item.audio_file || undefined}>Audio: {item.audio_file || 'None'}</div>
-                        <div className="truncate" title={item.subtitle_file}>Subtitle: {item.subtitle_file}</div>
-                      </>
-                    )}
-                  </div>
+                <div className="flex flex-col gap-3 flex-1 px-0.5 pb-0.5">
+                  <h3 className="text-sm font-semibold text-white line-clamp-2" title={title}>{title}</h3>
 
                   {latest ? (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-3 gap-2">
-                        <div className="rounded-lg bg-brand-primary/60 border border-white/5 p-2">
-                          <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Accuracy</div>
-                          <div className="text-sm font-semibold text-white tabular-nums">{latest.accuracy_pct.toFixed(1)}%</div>
-                        </div>
-                        <div className="rounded-lg bg-brand-primary/60 border border-white/5 p-2">
-                          <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">WPM</div>
-                          <div className="text-sm font-semibold text-white tabular-nums">{latest.wpm.toFixed(0)}</div>
-                        </div>
-                        <div className="rounded-lg bg-brand-primary/60 border border-white/5 p-2">
-                          <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Time</div>
-                          <div className="text-sm font-semibold text-white tabular-nums">{formatTime(latest.time_sec)}</div>
-                        </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-xs text-brand-text-dim">
+                        <span className="tabular-nums text-brand-text">{latest.accuracy_pct.toFixed(1)}%</span>
+                        <span>·</span>
+                        <span className="tabular-nums">{formatTime(latest.time_sec)}</span>
+                        <span>·</span>
+                        <span>{formatDate(item.last_practiced || latest.timestamp)}</span>
+                        <span className="ml-auto">{getTrendIcon(item.progress.trend)}</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                        {delta && (
-                          <>
-                            {renderDeltaChip('Accuracy', delta.accuracy_pct, '%', true)}
-                            {renderDeltaChip('Time', delta.time_sec, 's', false)}
-                            {renderDeltaChip('WPM', delta.wpm, '', true)}
-                          </>
-                        )}
-                        <span className="ml-auto text-brand-text-dim">Last: {formatDate(item.last_practiced)}</span>
-                      </div>
+                      {delta && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {renderDeltaChip('Accuracy', delta.accuracy_pct, '%', true)}
+                          {renderDeltaChip('Time', delta.time_sec, 's', false)}
+                          {renderDeltaChip('WPM', delta.wpm, '', true)}
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div className="text-xs text-brand-text-dim">Never practiced</div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-brand-text-dim">
+                      <span>Not practiced yet</span>
+                      {getTrendIcon(item.progress.trend)}
+                    </div>
                   )}
 
-                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                  <div className="mt-auto flex items-center gap-2 pt-1">
                     {item.youtube_video_id && (
                       <button
                         onClick={() => handleStartEditYouTube({ type: 'item', itemId: item.id })}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-brand-text-dim hover:text-brand-accent hover:border-brand-accent/40 transition-colors"
+                        className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
                         title="Edit YouTube video link"
                       >
                         <LinkIcon className="w-3 h-3" />
@@ -615,7 +597,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                     <button
                       onClick={() => handleStartPracticeItem(item)}
                       disabled={loadingItem === item.id}
-                      className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-brand-accent text-brand-primary font-semibold text-xs rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+                      className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       {loadingItem === item.id ? (
                         <>
@@ -639,11 +621,11 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
       {editingYouTube && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={closeYouTubeEditor}
         >
           <div
-            className="w-full max-w-md rounded-xl border border-white/10 bg-brand-elevated p-5 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h4 className="text-base font-semibold text-white">
@@ -660,7 +642,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 value={tempYouTubeUrl}
                 onChange={(e) => handleYouTubeUrlChange(e.target.value)}
                 placeholder={isItemEditor ? 'https://www.youtube.com/watch?v=...' : 'https://www.youtube.com/watch?v=... or playlist URL'}
-                className="w-full px-3 py-2 bg-brand-primary border border-white/10 rounded-lg text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/50"
+                className="w-full px-3.5 py-2.5 bg-black/40 border border-white/[0.08] rounded-xl text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40"
               />
               <p className="text-[11px] text-brand-text-dim">
                 {isItemEditor
@@ -679,14 +661,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <div className="flex justify-end gap-2 pt-1">
               <button
                 onClick={closeYouTubeEditor}
-                className="px-4 py-2 bg-brand-secondary border border-white/10 hover:border-white/20 rounded-lg text-sm text-white transition-colors"
+                className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm text-white transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSaveYouTubeUrl}
                 disabled={Boolean(tempYouTubeUrl.trim()) && Boolean(youTubeValidation && !youTubeValidation.isValid)}
-                className="px-4 py-2 bg-brand-accent hover:bg-sky-300 text-brand-primary font-semibold rounded-lg text-sm transition-colors disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-white hover:bg-neutral-200 text-black font-semibold rounded-full text-sm transition-colors disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed"
               >
                 Save
               </button>

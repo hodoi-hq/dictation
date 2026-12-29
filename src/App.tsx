@@ -6,13 +6,13 @@ import VaultPanel from './components/VaultPanel';
 import VaultPracticeView from './components/VaultPracticeView';
 import CatHeatmap from './components/CatHeatmap';
 import AppShell, { type RecentVault } from './components/AppShell';
-import HodoiGate from './components/HodoiGate';
+import AccountView from './components/AccountView';
 import { VaultService, type VaultHandle } from './services/vaultService';
 import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
 import { isTauri } from './services/runtime';
 
-type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice';
+type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice' | 'account';
 
 const getInitialView = (): AppView => {
   if (typeof window === 'undefined') return 'onboarding';
@@ -38,7 +38,7 @@ const App: React.FC = () => {
   const [vaultItem, setVaultItem] = useState<VaultItem | null>(null);
   const [vaultHandle, setVaultHandle] = useState<VaultHandle | null>(null);
 
-  const [session, setSession] = useState<HodoiSession | null | undefined>(undefined);
+  const [session, setSession] = useState<HodoiSession | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
 
   const refreshPendingCount = useCallback(() => {
@@ -64,6 +64,7 @@ const App: React.FC = () => {
   const handleSignedIn = useCallback((newSession: HodoiSession) => {
     setSession(newSession);
     setPendingCount(getPendingActivityCount());
+    setView('account');
   }, []);
 
   const revokeMediaUrl = useCallback(() => {
@@ -73,7 +74,7 @@ const App: React.FC = () => {
   }, [mediaUrl]);
 
   useEffect(() => {
-    if (!session || autoOpenedRef.current) return;
+    if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
     const recentVaults = VaultService.getRecentVaults();
     if (recentVaults.length === 0) {
@@ -97,7 +98,7 @@ const App: React.FC = () => {
         console.error('Failed to auto-open recent vault:', error);
         setView('vault_library');
       });
-  }, [session]);
+  }, []);
 
   const handleVaultPractice = (set: PracticeSet, url: string | null, item: VaultItem) => {
     setPracticeSet(set);
@@ -189,30 +190,9 @@ const App: React.FC = () => {
   const handleSignOut = useCallback(async () => {
     await signOut();
     clearActivityQueue();
-    revokeMediaUrl();
-    setPracticeSet(null);
-    setMediaUrl(null);
-    setVaultMetadata(null);
-    setVaultItem(null);
-    setVaultHandle(null);
-    setFocusMode(false);
     setSession(null);
     setPendingCount(0);
-    autoOpenedRef.current = false;
-    setView(getInitialView());
-  }, [revokeMediaUrl]);
-
-  if (session === undefined) {
-    return (
-      <div className="min-h-screen bg-brand-primary text-brand-text-dim flex items-center justify-center">
-        Loading...
-      </div>
-    );
-  }
-
-  if (session === null) {
-    return <HodoiGate onSignedIn={handleSignedIn} />;
-  }
+  }, []);
 
   const recentVaults = VaultService.getRecentVaults();
   const hasRecentVaults = recentVaults.length > 0;
@@ -221,8 +201,6 @@ const App: React.FC = () => {
     <AppShell
       session={session}
       pendingCount={pendingCount}
-      onSynced={refreshPendingCount}
-      onSignOut={handleSignOut}
       vaults={recentVaults}
       activeMetadata={vaultMetadata}
       onSelectVault={handleSelectRecentVault}
@@ -236,17 +214,20 @@ const App: React.FC = () => {
         setView(hasRecentVaults ? 'vault_library' : 'onboarding');
         setHeatmapKey(prev => prev + 1);
       }}
+      onAccount={() => {
+        setView('account');
+      }}
       focusMode={focusMode}
       onToggleFocusMode={() => setFocusMode(prev => !prev)}
     >
       {view === 'onboarding' && (
         <div className="min-h-full flex items-center justify-center py-8">
-          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-brand-secondary/70 p-8 space-y-6 shadow-2xl">
+          <div className="w-full max-w-2xl rounded-2xl border border-white/[0.07] bg-white/[0.035] p-8 space-y-6 shadow-2xl">
             <div className="text-center space-y-3">
-              <div className="mx-auto w-12 h-12 rounded-xl bg-brand-accent/15 border border-brand-accent/30 flex items-center justify-center text-brand-accent font-black text-xl">
+              <div className="mx-auto w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center font-black text-xl">
                 H
               </div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">Create Your First Vault</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Create Your First Vault</h1>
               <p className="text-brand-text-dim text-sm">
                 Vaults are local folders that hold your audio/subtitle pairs and progress.
               </p>
@@ -265,19 +246,19 @@ const App: React.FC = () => {
                       value={onboardingName}
                       onChange={(e) => setOnboardingName(e.target.value)}
                       placeholder="e.g. English Listening, BBC 6 Minute..."
-                      className="w-full px-3 py-2 rounded-lg bg-brand-primary border border-white/10 text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
                     />
                   </div>
                   <div className="space-y-1.5">
                     <span className="block text-sm font-medium text-brand-text">Parent Folder</span>
                     <div className="flex items-center gap-2">
-                      <div className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-brand-primary border border-white/10 text-sm text-brand-text-dim font-mono truncate">
+                      <div className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-sm text-brand-text-dim font-mono truncate">
                         {onboardingParent || 'No folder selected'}
                       </div>
                       <button
                         type="button"
                         onClick={handleChooseParentFolder}
-                        className="px-4 py-2 rounded-lg bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-sm font-semibold text-white transition-colors shrink-0"
+                        className="px-4 py-2.5 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm font-semibold text-white transition-colors shrink-0"
                       >
                         Choose Folder
                       </button>
@@ -288,18 +269,18 @@ const App: React.FC = () => {
                   type="button"
                   onClick={handleCreateFirstVault}
                   disabled={onboardingBusy || !onboardingName.trim() || !onboardingParent}
-                  className="w-full px-6 py-3 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 disabled:opacity-50 transition-colors"
+                  className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   {onboardingBusy ? 'Creating...' : 'Create Empty Vault'}
                 </button>
                 {onboardingError && (
                   <p className="text-sm text-brand-error">{onboardingError}</p>
                 )}
-                <div className="border-t border-white/10 pt-4">
+                <div className="border-t border-white/[0.07] pt-4">
                   <button
                     type="button"
                     onClick={() => setView('vault_selector')}
-                    className="w-full px-6 py-3 bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-white font-bold rounded-lg transition-colors"
+                    className="w-full px-6 py-3 bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold rounded-full transition-colors"
                   >
                     Open Existing Folder Instead
                   </button>
@@ -310,7 +291,7 @@ const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setView('vault_selector')}
-                  className="w-full px-6 py-3 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 transition-colors"
+                  className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 transition-colors"
                 >
                   Open / Create Folder as Vault
                 </button>
@@ -326,7 +307,7 @@ const App: React.FC = () => {
       {view === 'vault_library' && (
         <div className="space-y-6">
           <header>
-            <h1 className="text-2xl font-bold text-white tracking-tight">Manage Vaults</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Manage Vaults</h1>
             <p className="mt-1 text-sm text-brand-text-dim">Open, create, or remove vaults on your computer.</p>
           </header>
           <CatHeatmap key={heatmapKey} />
@@ -342,7 +323,7 @@ const App: React.FC = () => {
       {view === 'vault_selector' && (
         <div className="space-y-6">
           <header>
-            <h1 className="text-2xl font-bold text-white tracking-tight">Create New Vault</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Create New Vault</h1>
             <p className="mt-1 text-sm text-brand-text-dim">Select a folder to use as your practice vault.</p>
           </header>
           <VaultSelector onVaultSelected={handleVaultSelected} />
@@ -351,7 +332,7 @@ const App: React.FC = () => {
               setView(hasRecentVaults ? 'vault_library' : 'onboarding');
               setHeatmapKey(prev => prev + 1);
             }}
-            className="px-4 py-2 bg-brand-elevated border border-white/10 hover:border-white/20 rounded-lg font-semibold transition-colors text-sm text-white"
+            className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] font-semibold transition-colors text-sm text-white"
           >
             ← Back
           </button>
@@ -374,6 +355,16 @@ const App: React.FC = () => {
 
       {view === 'vault_panel' && (!vaultMetadata || !vaultHandle) && (
         <div className="text-center text-brand-text-dim py-12">Opening vault...</div>
+      )}
+
+      {view === 'account' && (
+        <AccountView
+          session={session}
+          pendingCount={pendingCount}
+          onSignedIn={handleSignedIn}
+          onSynced={refreshPendingCount}
+          onSignOut={handleSignOut}
+        />
       )}
 
       {view === 'vault_practice' && practiceSet && vaultMetadata && vaultItem && vaultHandle && (mediaUrl || vaultItem.youtube_video_id) && (

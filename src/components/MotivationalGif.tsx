@@ -13,7 +13,7 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall }) => {
   if (!urlInfo) {
     if (youtubeUrl) {
       return (
-        <div className="bg-brand-primary p-3 rounded-md text-center">
+        <div className="bg-black/40 p-3 rounded-xl text-center">
           <p className="text-brand-error text-sm">Invalid YouTube URL provided. Please check the link.</p>
         </div>
       );
@@ -45,7 +45,7 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall }) => {
         title="Motivational video"
         allow="autoplay; encrypted-media; picture-in-picture"
         allowFullScreen
-        className="w-full h-full rounded-md shadow-lg border-2 border-brand-primary"
+        className="w-full h-full rounded-xl shadow-lg border border-white/[0.08]"
       />
     </div>
   );

@@ -140,11 +140,11 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
     const { pairs, audioFiles, srtFiles, hasExistingVault } = scanStatus.scanResult;
 
     return (
-      <div className="mt-6 p-4 bg-brand-secondary rounded-lg">
+      <div className="mt-6 p-5 bg-black/30 rounded-2xl border border-white/[0.06]">
         <div className="flex items-center gap-3 mb-3">
           <h3 className="text-lg font-semibold text-white">Folder Scan Results</h3>
           {hasExistingVault && (
-            <div className="flex items-center gap-1 px-2 py-1 bg-green-500/20 text-green-400 rounded-md text-sm">
+            <div className="flex items-center gap-1 px-2.5 py-1 bg-brand-success/15 text-brand-success border border-brand-success/30 rounded-full text-sm">
               <CheckCircleIcon className="w-4 h-4" />
               <span>Existing Vault Found</span>
             </div>
@@ -152,15 +152,15 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
         </div>
         
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-          <div className="text-center p-3 bg-brand-primary/50 rounded-md">
+          <div className="text-center p-3 bg-white/[0.03] rounded-xl border border-white/[0.05]">
             <div className="text-2xl font-bold text-brand-accent">{audioFiles.length}</div>
             <div className="text-sm text-brand-text-dim">Audio Files</div>
           </div>
-          <div className="text-center p-3 bg-brand-primary/50 rounded-md">
+          <div className="text-center p-3 bg-white/[0.03] rounded-xl border border-white/[0.05]">
             <div className="text-2xl font-bold text-brand-accent">{srtFiles.length}</div>
             <div className="text-sm text-brand-text-dim">Subtitle Files</div>
           </div>
-          <div className="text-center p-3 bg-brand-primary/50 rounded-md">
+          <div className="text-center p-3 bg-white/[0.03] rounded-xl border border-white/[0.05]">
             <div className="text-2xl font-bold text-green-400">{pairs.length}</div>
             <div className="text-sm text-brand-text-dim">Matched Pairs</div>
           </div>
@@ -171,7 +171,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
             <h4 className="text-md font-semibold text-white mb-2">Practice Items Found:</h4>
             <div className="max-h-40 overflow-y-auto space-y-1">
               {pairs.map((pair) => (
-                <div key={pair.id} className="flex items-center gap-2 p-2 bg-brand-primary/30 rounded text-sm">
+                <div key={pair.id} className="flex items-center gap-2 p-2 bg-white/[0.03] rounded-lg text-sm">
                   <CheckCircleIcon className="w-4 h-4 text-green-400 shrink-0" />
                   <span className="text-brand-text font-mono">{pair.id}</span>
                   <span className="text-brand-text-dim">→</span>
@@ -190,7 +190,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
               <button
                 onClick={handleLoadExistingVault}
                 disabled={scanStatus.isScanning}
-                className="w-full px-6 py-3 bg-linear-to-r from-green-500 to-green-600 text-white font-bold rounded-md hover:from-green-600 hover:to-green-700 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed transition-all transform hover:scale-105 disabled:hover:scale-100"
+                className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
               >
                 {scanStatus.isScanning ? (
                   <span className="flex items-center justify-center gap-2">
@@ -209,7 +209,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
               <button
                 onClick={handleCreateVault}
                 disabled={scanStatus.isScanning}
-                className="w-full px-6 py-3 bg-linear-to-r from-yellow-500 to-orange-500 text-white font-bold rounded-md hover:from-yellow-600 hover:to-orange-600 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed transition-all transform hover:scale-105 disabled:hover:scale-100"
+                className="w-full px-6 py-3 bg-rose-500/10 border border-rose-500/30 text-rose-200 font-semibold rounded-full hover:bg-rose-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 {scanStatus.isScanning ? (
                   <span className="flex items-center justify-center gap-2">
@@ -236,7 +236,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
               <button
                 onClick={handleCreateVault}
                 disabled={scanStatus.isScanning}
-                className="w-full px-6 py-3 bg-linear-to-r from-green-500 to-green-600 text-white font-bold rounded-md hover:from-green-600 hover:to-green-700 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed transition-all transform hover:scale-105 disabled:hover:scale-100"
+                className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
               >
                 {scanStatus.isScanning ? (
                   <span className="flex items-center justify-center gap-2">
@@ -263,12 +263,12 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
       </div>
 
       {/* Folder Selection */}
-      <div className="bg-brand-secondary rounded-lg p-6 mb-6">
+      <div className="bg-white/[0.035] border border-white/[0.07] rounded-2xl p-6 mb-6">
         <div className="text-center">
           <FolderOpenIcon className="w-16 h-16 text-brand-accent mx-auto mb-4" />
           
           {!VaultService.isFileSystemAccessSupported() ? (
-            <div className="p-4 bg-red-900/50 border border-red-500 rounded-md">
+            <div className="p-4 bg-rose-950/40 border border-rose-500/40 rounded-xl">
               <ExclamationTriangleIcon className="w-8 h-8 text-red-400 mx-auto mb-2" />
               <p className="text-red-200 font-semibold">Browser Not Supported</p>
               <p className="text-red-300 text-sm mt-1">
@@ -279,7 +279,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
             <button
               onClick={handleSelectFolder}
               disabled={scanStatus.isScanning}
-              className="px-8 py-4 bg-linear-to-r from-brand-accent to-sky-400 text-brand-primary font-bold rounded-md hover:from-sky-400 hover:to-brand-accent disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed transition-all transform hover:scale-105 disabled:hover:scale-100 text-lg"
+              className="px-8 py-4 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors text-lg"
             >
               {scanStatus.isScanning ? (
                 <span className="flex items-center justify-center gap-3">
@@ -295,7 +295,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
 
         {/* Error Display */}
         {scanStatus.error && (
-          <div className="mt-4 p-4 bg-red-900/50 border border-red-500 rounded-md">
+          <div className="mt-4 p-4 bg-rose-950/40 border border-rose-500/40 rounded-xl">
             <div className="flex items-start gap-3">
               <ExclamationTriangleIcon className="w-6 h-6 text-red-400 shrink-0 mt-0.5" />
               <div>
@@ -311,23 +311,23 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
       </div>
 
       {/* Instructions */}
-      <div className="bg-brand-secondary/50 rounded-lg p-6">
+      <div className="bg-white/[0.025] border border-white/[0.06] rounded-2xl p-6">
         <h3 className="text-lg font-semibold text-white mb-3">How It Works</h3>
         <div className="space-y-3 text-brand-text-dim">
           <div className="flex items-start gap-3">
-            <div className="w-6 h-6 bg-brand-accent text-brand-primary rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">1</div>
+            <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">1</div>
             <p>Select any folder (empty folders are supported). Matching audio files (.mp3, .m4a, .wav, .aac, .ogg, .webm, .opus) and subtitle files (.srt) are detected automatically</p>
           </div>
           <div className="flex items-start gap-3">
-            <div className="w-6 h-6 bg-brand-accent text-brand-primary rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">2</div>
+            <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">2</div>
             <p>Files must have matching names (e.g., "01-1.mp3" and "01-1.srt")</p>
           </div>
           <div className="flex items-start gap-3">
-            <div className="w-6 h-6 bg-brand-accent text-brand-primary rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">3</div>
+            <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">3</div>
             <p>The app will create a "meta_vault.json" file to track your progress</p>
           </div>
           <div className="flex items-start gap-3">
-            <div className="w-6 h-6 bg-brand-accent text-brand-primary rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">4</div>
+            <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">4</div>
             <p>Practice items will be marked as completed when you reach 90% accuracy</p>
           </div>
         </div>

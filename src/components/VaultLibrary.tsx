@@ -188,11 +188,11 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
   return (
     <div className="space-y-5">
       {isTauri() ? (
-        <div className="rounded-xl border border-brand-accent/20 bg-brand-accent/[0.06] p-3.5 text-sm text-brand-text-dim">
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.035] p-4 text-sm text-brand-text-dim">
           Recent vaults open directly from your computer with one click. Your progress is stored in the vault folder.
         </div>
       ) : (
-        <div className="rounded-xl border border-brand-accent/20 bg-brand-accent/[0.06] p-3.5 text-sm text-brand-text-dim space-y-1">
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.035] p-4 text-sm text-brand-text-dim space-y-1">
           <p>
             <strong className="text-brand-text">Folder Access Required:</strong> Due to browser security, you'll need to select your vault folder each time.
           </p>
@@ -203,7 +203,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
       )}
 
       {error && (
-        <div className="p-4 bg-rose-950/40 border border-rose-500/40 rounded-xl">
+        <div className="p-4 bg-rose-950/40 border border-rose-500/40 rounded-2xl">
           <div className="flex items-start gap-3">
             <ExclamationTriangleIcon className="w-5 h-5 text-brand-error shrink-0 mt-0.5" />
             <div>
@@ -220,7 +220,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
             <button
               type="button"
               onClick={openCreateModal}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-brand-accent text-brand-primary font-bold hover:bg-sky-300 transition-colors"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors"
             >
               <PlusIcon className="w-5 h-5" />
               Create Empty Vault
@@ -229,7 +229,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
           <button
             type="button"
             onClick={onCreateNewVault}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-white font-bold transition-colors"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold transition-colors"
           >
             <FolderOpenIcon className="w-5 h-5" />
             Open Existing Folder
@@ -250,20 +250,22 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                 return (
                   <div
                     key={vault.folderPath}
-                    className={`bg-brand-secondary p-4 rounded-xl border transition-colors flex flex-col ${
-                      isActive ? 'border-brand-accent/50' : 'border-white/10 hover:border-brand-accent/40'
+                    className={`rounded-2xl p-4 border transition-colors flex flex-col ${
+                      isActive
+                        ? 'border-brand-accent/40 bg-white/[0.07]'
+                        : 'border-white/[0.06] bg-white/[0.035] hover:bg-white/[0.055] hover:border-white/[0.12]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3 mb-4">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 bg-brand-success/15 rounded-lg flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 bg-emerald-500/15 border border-emerald-400/20 rounded-xl flex items-center justify-center shrink-0">
                           <FolderOpenIcon className="w-5 h-5 text-brand-success" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <h4 className="text-sm font-semibold text-white truncate">{vault.displayName}</h4>
                             {isActive && (
-                              <span className="shrink-0 rounded-full bg-brand-accent/15 border border-brand-accent/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand-accent">
+                              <span className="shrink-0 rounded-full bg-brand-success/15 border border-brand-success/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand-success">
                                 Active
                               </span>
                             )}
@@ -276,18 +278,18 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 mb-3">
-                      <div className="text-center p-2 bg-brand-primary/60 rounded-lg border border-white/5">
+                      <div className="text-center p-2.5 bg-black/30 rounded-xl border border-white/[0.05]">
                         <div className="text-lg font-bold text-brand-accent tabular-nums">{stats.total}</div>
                         <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Total Items</div>
                       </div>
-                      <div className="text-center p-2 bg-brand-primary/60 rounded-lg border border-white/5">
+                      <div className="text-center p-2.5 bg-black/30 rounded-xl border border-white/[0.05]">
                         <div className="text-lg font-bold text-brand-success tabular-nums">{stats.completed}</div>
                         <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Completed</div>
                       </div>
                     </div>
 
                     <div className="mb-3">
-                      <div className="w-full bg-brand-primary rounded-full h-1.5 overflow-hidden">
+                      <div className="w-full bg-white/[0.06] rounded-full h-1.5 overflow-hidden">
                         <div
                           className="bg-brand-success h-full rounded-full transition-all duration-500 ease-out"
                           style={{ width: `${completionRate}%` }}
@@ -309,14 +311,14 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                         type="button"
                         onClick={() => handleVaultClick(vault)}
                         disabled={isLoading}
-                        className="flex-1 px-3 py-2 rounded-lg bg-brand-accent text-brand-primary text-sm font-bold hover:bg-sky-300 disabled:opacity-60 transition-colors"
+                        className="flex-1 px-3 py-2 rounded-full bg-white text-black text-sm font-semibold hover:bg-neutral-200 disabled:opacity-60 transition-colors"
                       >
                         {isLoading ? 'Opening...' : 'Open Vault'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setVaultToDelete(vault)}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-rose-500/25 bg-rose-500/10 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors"
                       >
                         <TrashIcon className="w-4 h-4" />
                         Delete
@@ -330,7 +332,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
         )}
 
         {recentVaults.length === 0 && (
-          <div className="text-center py-10 text-brand-text-dim rounded-xl border border-white/10 bg-brand-secondary/40">
+          <div className="text-center py-10 text-brand-text-dim rounded-2xl border border-white/[0.07] bg-white/[0.03]">
             <FolderOpenIcon className="w-12 h-12 mx-auto mb-3 opacity-40" />
             <h3 className="text-base font-semibold text-white mb-1">No Vaults Yet</h3>
             <p className="text-sm max-w-lg mx-auto">
@@ -342,12 +344,12 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
 
       {createModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Create Empty Vault"
         >
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-brand-secondary p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 space-y-4 shadow-2xl">
             <h3 className="text-lg font-semibold text-white">Create Empty Vault</h3>
             <div className="space-y-1.5">
               <label htmlFor="vault-modal-name" className="block text-sm font-medium text-brand-text">
@@ -359,19 +361,19 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
                 placeholder="e.g. English Listening, BBC 6 Minute..."
-                className="w-full px-3 py-2 rounded-lg bg-brand-primary border border-white/10 text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
               />
             </div>
             <div className="space-y-1.5">
               <span className="block text-sm font-medium text-brand-text">Parent Folder</span>
               <div className="flex items-center gap-2">
-                <div className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-brand-primary border border-white/10 text-sm text-brand-text-dim font-mono truncate">
+                <div className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-sm text-brand-text-dim font-mono truncate">
                   {createParent || 'No folder selected'}
                 </div>
                 <button
                   type="button"
                   onClick={handlePickParent}
-                  className="px-3 py-2 rounded-lg bg-brand-elevated border border-white/10 hover:border-brand-accent/40 text-sm font-semibold text-white transition-colors shrink-0"
+                  className="px-3 py-2.5 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm font-semibold text-white transition-colors shrink-0"
                 >
                   Choose Folder
                 </button>
@@ -385,7 +387,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                 type="button"
                 onClick={() => setCreateModalOpen(false)}
                 disabled={creating}
-                className="px-4 py-2 rounded-lg border border-white/10 text-sm text-brand-text hover:border-white/20 disabled:opacity-60 transition-colors"
+                className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] text-sm text-brand-text hover:bg-white/[0.11] disabled:opacity-60 transition-colors"
               >
                 Cancel
               </button>
@@ -393,7 +395,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                 type="button"
                 onClick={handleCreateEmptyVault}
                 disabled={creating || !createName.trim() || !createParent}
-                className="px-4 py-2 rounded-lg bg-brand-accent text-brand-primary text-sm font-bold hover:bg-sky-300 disabled:opacity-50 transition-colors"
+                className="px-4 py-2 rounded-full bg-white text-black text-sm font-semibold hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 {creating ? 'Creating...' : 'Create Empty Vault'}
               </button>
@@ -404,12 +406,12 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
 
       {vaultToDelete && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Remove Vault"
         >
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-brand-secondary p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 space-y-4 shadow-2xl">
             <h3 className="text-lg font-semibold text-white">Remove Vault</h3>
             <p className="text-sm text-brand-text-dim">
               Remove &quot;{vaultToDelete.displayName}&quot; from HODOI Dictation? Your audio, subtitles, and files in &quot;{vaultToDelete.folderPath}&quot; will stay safely on your computer.
@@ -418,14 +420,14 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
               <button
                 type="button"
                 onClick={() => setVaultToDelete(null)}
-                className="px-4 py-2 rounded-lg border border-white/10 text-sm text-brand-text hover:border-white/20 transition-colors"
+                className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] text-sm text-brand-text hover:bg-white/[0.11] transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-lg bg-rose-500/20 border border-rose-500/40 text-sm font-bold text-rose-200 hover:bg-rose-500/30 transition-colors"
+                className="px-4 py-2 rounded-full bg-rose-500/20 border border-rose-500/40 text-sm font-semibold text-rose-200 hover:bg-rose-500/30 transition-colors"
               >
                 Remove Vault
               </button>

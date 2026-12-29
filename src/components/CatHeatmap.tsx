@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { getActivityData } from '../services/activityService';
 import type { ActivityData } from '../services/activityService';
@@ -21,20 +20,19 @@ const CatHeatmap: React.FC = () => {
         const fetchData = () => {
             const currentActivity = getActivityData();
             setActivityData(currentActivity);
-            
-            
+
             // Recalculate total blocks solved from the source of truth
             const newTotalBlocks = Object.values(currentActivity).reduce((sum, day) => sum + day.blocksSolved, 0);
             // Update both state and local storage to stay in sync
             localStorage.setItem('vcdt-total-blocks-solved', String(newTotalBlocks));
             setTotalBlocks(newTotalBlocks);
         };
-        
+
         fetchData();
-        
+
         // Refresh when window gains focus
         window.addEventListener('focus', fetchData);
-        
+
         // Refresh when page becomes visible (handles tab switching)
         const handleVisibilityChange = () => {
             if (!document.hidden) {
@@ -42,7 +40,7 @@ const CatHeatmap: React.FC = () => {
             }
         };
         document.addEventListener('visibilitychange', handleVisibilityChange);
-        
+
         return () => {
             window.removeEventListener('focus', fetchData);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -61,17 +59,17 @@ const CatHeatmap: React.FC = () => {
 
     const firstDay = dates[0];
     // Adjust to ensure Monday is the first day of the week (0)
-    const dayOfWeek = (firstDay.getDay() + 6) % 7; 
+    const dayOfWeek = (firstDay.getDay() + 6) % 7;
 
     const emptyDays = Array(dayOfWeek).fill(null);
     const allDays = [...emptyDays, ...dates];
 
     const getColorClass = (timeInSeconds: number) => {
-        if (!timeInSeconds || timeInSeconds <= 0) return 'bg-brand-primary/50'; // No activity
-        if (timeInSeconds < 3600) return 'bg-brand-accent/20';  // < 1h
-        if (timeInSeconds < 7200) return 'bg-brand-accent/50';  // 1-2h
-        if (timeInSeconds < 14400) return 'bg-brand-accent/80'; // 2-4h
-        return 'bg-brand-accent';                               // 4h+
+        if (!timeInSeconds || timeInSeconds <= 0) return 'bg-white/[0.05]'; // No activity
+        if (timeInSeconds < 3600) return 'bg-sky-500/25';  // < 1h
+        if (timeInSeconds < 7200) return 'bg-sky-400/55';  // 1-2h
+        if (timeInSeconds < 14400) return 'bg-emerald-400/70'; // 2-4h
+        return 'bg-emerald-400';                               // 4h+
     };
 
     const formatTime = (seconds: number): string => {
@@ -82,10 +80,10 @@ const CatHeatmap: React.FC = () => {
     };
 
     return (
-        <div className="bg-brand-secondary p-4 rounded-xl border border-white/10 h-full">
+        <div className="bg-[#0E0E12] p-4 rounded-2xl border border-white/[0.06] h-full">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
                 <h3 className="text-sm font-semibold text-white">Practice Activity</h3>
-                <div className="flex items-center gap-1.5 bg-brand-primary text-brand-accent px-2.5 py-1 rounded-full border border-white/5">
+                <div className="flex items-center gap-1.5 bg-white/[0.04] text-brand-accent px-2.5 py-1 rounded-full border border-white/[0.06]">
                     <TrophyIcon className="w-3.5 h-3.5" />
                     <span className="font-bold text-sm tabular-nums">{totalBlocks.toLocaleString()}</span>
                     <span className="text-[11px] text-brand-text-dim">Blocks Solved</span>
@@ -109,7 +107,7 @@ const CatHeatmap: React.FC = () => {
                             return (
                                 <div
                                     key={dateString}
-                                    className={`w-3 h-3 md:w-3.5 md:h-3.5 rounded-sm ${getColorClass(practiceTime)} ${isToday ? 'ring-2 ring-sky-300 ring-offset-brand-secondary ring-offset-2' : ''}`}
+                                    className={`w-3 h-3 md:w-3.5 md:h-3.5 rounded-sm ${getColorClass(practiceTime)} ${isToday ? 'ring-2 ring-sky-300 ring-offset-[#0E0E12] ring-offset-2' : ''}`}
                                     title={title}
                                 />
                             );
@@ -118,19 +116,19 @@ const CatHeatmap: React.FC = () => {
                 </div>
                 <div className="flex justify-end items-center gap-x-3 gap-y-1 flex-wrap mt-3 text-[11px] text-brand-text-dim w-full">
                     <div className="flex items-center gap-1" title="Less than 1 hour of practice">
-                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent/20" />
+                        <div className="w-2.5 h-2.5 rounded-sm bg-sky-500/25" />
                         <span>{'<1h'}</span>
                     </div>
                     <div className="flex items-center gap-1" title="1 to 2 hours of practice">
-                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent/50" />
+                        <div className="w-2.5 h-2.5 rounded-sm bg-sky-400/55" />
                         <span>1h+</span>
                     </div>
                     <div className="flex items-center gap-1" title="2 to 4 hours of practice">
-                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent/80" />
+                        <div className="w-2.5 h-2.5 rounded-sm bg-emerald-400/70" />
                         <span>2h+</span>
                     </div>
                     <div className="flex items-center gap-1" title="Over 4 hours of practice">
-                        <div className="w-2.5 h-2.5 rounded-sm bg-brand-accent" />
+                        <div className="w-2.5 h-2.5 rounded-sm bg-emerald-400" />
                         <span>4h+</span>
                     </div>
                 </div>

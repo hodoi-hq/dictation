@@ -5,18 +5,18 @@
 }
 
 body {
-  background-color: #090E1A;
-  color: #E2E8F0;
+  background-color: #08080A;
+  color: #F4F4F5;
 }
 
 @theme {
-  --color-brand-primary: #090E1A;
-  --color-brand-secondary: #111827;
-  --color-brand-elevated: #1A2336;
+  --color-brand-primary: #08080A;
+  --color-brand-secondary: #121216;
+  --color-brand-elevated: #1A1A20;
   --color-brand-accent: #38BDF8;
-  --color-brand-text: #E2E8F0;
-  --color-brand-text-dim: #94A3B8;
-  --color-brand-success: #34D399;
+  --color-brand-text: #F4F4F5;
+  --color-brand-text-dim: #A1A1AA;
+  --color-brand-success: #22C55E;
   --color-brand-warning: #FBBF24;
   --color-brand-error: #FB7185;
 
@@ -59,7 +59,7 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+  scrollbar-color: rgba(244, 244, 245, 0.18) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -72,16 +72,20 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
+  background: rgba(244, 244, 245, 0.16);
   border-radius: 9999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.42);
+  background: rgba(244, 244, 245, 0.3);
 }
 
 *::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+.studio-backdrop {
+  background-image: radial-gradient(ellipse 80% 35% at 50% -8%, rgba(56, 189, 248, 0.11), rgba(16, 185, 129, 0.05) 45%, transparent 100%);
 }
 
 .lyrics-scroll-container::-webkit-scrollbar {
@@ -93,17 +97,17 @@ body {
 }
 
 .lyrics-scroll-container::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
+  background: rgba(244, 244, 245, 0.2);
   border-radius: 2px;
 }
 
 .lyrics-scroll-container::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.5);
+  background: rgba(244, 244, 245, 0.35);
 }
 
 .lyrics-scroll-container {
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+  scrollbar-color: rgba(244, 244, 245, 0.2) transparent;
 }
 
 .lyric-active {

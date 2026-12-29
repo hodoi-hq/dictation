@@ -58,7 +58,7 @@ const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput })
   }
 
   return (
-    <div className="p-4 bg-brand-primary rounded-md border border-brand-secondary text-2xl font-mono whitespace-pre-wrap break-words text-center tracking-widest">
+    <div className="p-4 bg-black/40 rounded-xl border border-white/[0.07] text-2xl font-mono whitespace-pre-wrap break-words text-center tracking-widest">
       {feedback.map((segment, index) => (
         <span
           key={index}

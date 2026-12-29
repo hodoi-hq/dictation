@@ -63,18 +63,18 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
     if (activeIndex !== lastScrolledIndex.current && activeLineRef.current && lyricsContainerRef.current) {
       const container = lyricsContainerRef.current;
       const activeLine = activeLineRef.current;
-      
+
       const containerRect = container.getBoundingClientRect();
       const lineRect = activeLine.getBoundingClientRect();
-      
+
       // Calculate the scroll position to center the active line
       const scrollTarget = activeLine.offsetTop - container.offsetTop - (containerRect.height / 2) + (lineRect.height / 2);
-      
+
       container.scrollTo({
         top: Math.max(0, scrollTarget),
         behavior: 'smooth'
       });
-      
+
       lastScrolledIndex.current = activeIndex;
     }
   }, [activeIndex]);
@@ -94,10 +94,10 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
   return (
     <div className="w-full max-w-2xl mx-auto">
       {/* Spotify-inspired lyrics container */}
-      <div className="relative bg-linear-to-b from-brand-secondary via-brand-primary to-brand-primary rounded-2xl overflow-hidden shadow-2xl">
-        
+      <div className="relative bg-linear-to-b from-[#121216] via-[#08080A] to-[#08080A] rounded-2xl overflow-hidden shadow-2xl ring-1 ring-white/[0.08]">
+
         {/* Header with title */}
-        <div className="sticky top-0 z-10 bg-linear-to-b from-brand-secondary to-transparent px-6 pt-6 pb-8">
+        <div className="sticky top-0 z-10 bg-linear-to-b from-[#121216] to-transparent px-6 pt-6 pb-8">
           <h3 className="text-center text-sm font-semibold text-brand-accent uppercase tracking-widest mb-1">
             Now Playing
           </h3>
@@ -107,7 +107,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
         </div>
 
         {/* Scrollable lyrics area */}
-        <div 
+        <div
           ref={lyricsContainerRef}
           className="h-[50vh] overflow-y-auto px-6 pb-24 scroll-smooth lyrics-scroll-container"
           style={{
@@ -117,12 +117,11 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
         >
           {/* Top padding for first items */}
           <div className="h-[20vh]" />
-          
+
           {items.map((item, index) => {
             const isActive = index === activeIndex;
             const isPast = index < activeIndex;
-            const isFuture = index > activeIndex;
-            
+
             return (
               <div
                 key={item.id}
@@ -131,13 +130,13 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 className={`
                   py-4 px-4 -mx-4 rounded-xl cursor-pointer
                   transition-all duration-500 ease-out
-                  ${isActive 
-                    ? 'scale-100 opacity-100' 
-                    : isPast 
-                      ? 'scale-95 opacity-40' 
+                  ${isActive
+                    ? 'scale-100 opacity-100'
+                    : isPast
+                      ? 'scale-95 opacity-40'
                       : 'scale-95 opacity-50'
                   }
-                  hover:opacity-100 hover:bg-white/5
+                  hover:opacity-100 hover:bg-white/[0.04]
                   group
                 `}
               >
@@ -145,32 +144,32 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 <p className={`
                   text-center font-semibold leading-relaxed
                   transition-all duration-500
-                  ${isActive 
-                    ? 'text-2xl md:text-3xl text-white drop-shadow-[0_0_20px_rgba(56,189,248,0.5)]' 
+                  ${isActive
+                    ? 'text-2xl md:text-3xl text-white drop-shadow-[0_0_20px_rgba(56,189,248,0.5)]'
                     : 'text-xl md:text-2xl text-brand-text'
                   }
                 `}>
                   {item.text}
                 </p>
-                
+
                 {/* Translation/Vietnamese - shows on hover or when active */}
                 <p className={`
                   text-center mt-2 transition-all duration-300
-                  ${isActive 
-                    ? 'text-base text-brand-accent opacity-100' 
+                  ${isActive
+                    ? 'text-base text-brand-accent opacity-100'
                     : 'text-sm text-brand-text-dim opacity-0 group-hover:opacity-70'
                   }
                 `}>
                   {item.translation || ''}
                 </p>
-                
+
                 {/* Pinyin for Chinese mode - shows on active */}
                 {!isEnglishMode && item.reading && isActive && (
                   <p className="text-center mt-1 text-sm text-brand-text-dim/70 font-mono animate-fade-in">
                     {item.reading}
                   </p>
                 )}
-                
+
                 {/* Timestamp indicator */}
                 <p className={`
                   text-center mt-2 text-xs font-mono
@@ -182,21 +181,21 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               </div>
             );
           })}
-          
+
           {/* Bottom padding for last items */}
           <div className="h-[30vh]" />
         </div>
-        
+
         {/* Fixed bottom controls */}
-        <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-brand-primary via-brand-primary/95 to-transparent pt-12 pb-6 px-6">
-          
+        <div className="absolute bottom-0 left-0 right-0 bg-linear-to-t from-[#08080A] via-[#08080A]/95 to-transparent pt-12 pb-6 px-6">
+
           {/* Progress bar */}
           <div className="mb-4">
-            <div 
-              className="w-full h-1.5 bg-white/20 rounded-full cursor-pointer overflow-hidden group"
+            <div
+              className="w-full h-1.5 bg-white/15 rounded-full cursor-pointer overflow-hidden group"
               onClick={handleProgressClick}
             >
-              <div 
+              <div
                 className="h-full bg-brand-accent rounded-full relative transition-all duration-100"
                 style={{ width: `${progressPercentage}%` }}
               >
@@ -204,19 +203,19 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity -mr-1.5" />
               </div>
             </div>
-            
+
             {/* Time display */}
             <div className="flex justify-between mt-2 text-xs text-brand-text-dim font-mono">
               <span>{formatTime(currentTime)}</span>
               <span>{formatTime(duration)}</span>
             </div>
           </div>
-          
+
           {/* Playback controls */}
           <div className="flex items-center justify-center gap-6">
             {/* Volume controls */}
             <div className="flex items-center gap-2">
-              <button 
+              <button
                 onClick={onToggleMute}
                 className="p-2 text-brand-text-dim hover:text-white transition-colors"
               >
@@ -233,15 +232,15 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 step="0.01"
                 value={isMuted ? 0 : volume}
                 onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-                className="w-16 h-1 bg-white/20 rounded-lg appearance-none cursor-pointer accent-brand-accent"
+                className="w-16 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
               />
             </div>
-            
+
             {/* Main play/pause button */}
-            <button 
+            <button
               onClick={onTogglePlayback}
               className={`
-                flex items-center justify-center w-14 h-14 
+                flex items-center justify-center w-14 h-14
                 bg-white rounded-full shadow-xl
                 transform transition-all duration-200
                 hover:scale-105 active:scale-95
@@ -249,34 +248,34 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               `}
             >
               {isPlaying ? (
-                <PauseIcon className="w-7 h-7 text-brand-primary" />
+                <PauseIcon className="w-7 h-7 text-black" />
               ) : (
-                <PlayIcon className="w-7 h-7 text-brand-primary ml-1" />
+                <PlayIcon className="w-7 h-7 text-black ml-1" />
               )}
             </button>
-            
+
             {/* Speed and boost controls */}
             <div className="flex items-center gap-2">
               <select
                 value={playbackSpeed}
                 onChange={(e) => onSpeedChange(parseFloat(e.target.value))}
-                className="bg-transparent text-brand-text-dim text-sm rounded px-2 py-1 border border-white/20 hover:border-brand-accent focus:border-brand-accent focus:outline-none cursor-pointer"
+                className="bg-transparent text-brand-text-dim text-sm rounded-full px-3 py-1.5 border border-white/15 hover:border-brand-accent focus:border-brand-accent focus:outline-none cursor-pointer"
               >
-                <option value="0.5" className="bg-brand-primary">0.5x</option>
-                <option value="0.75" className="bg-brand-primary">0.75x</option>
-                <option value="1" className="bg-brand-primary">1x</option>
-                <option value="1.25" className="bg-brand-primary">1.25x</option>
-                <option value="1.5" className="bg-brand-primary">1.5x</option>
-                <option value="2" className="bg-brand-primary">2x</option>
+                <option value="0.5" className="bg-[#121216]">0.5x</option>
+                <option value="0.75" className="bg-[#121216]">0.75x</option>
+                <option value="1" className="bg-[#121216]">1x</option>
+                <option value="1.25" className="bg-[#121216]">1.25x</option>
+                <option value="1.5" className="bg-[#121216]">1.5x</option>
+                <option value="2" className="bg-[#121216]">2x</option>
               </select>
-              
+
               <button
                 onClick={onCycleVolumeBoost}
                 className={`
-                  flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors
-                  ${volumeBoost > 1 
-                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50' 
-                    : 'text-brand-text-dim border border-white/20 hover:border-brand-accent'
+                  flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs transition-colors
+                  ${volumeBoost > 1
+                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50'
+                    : 'text-brand-text-dim border border-white/15 hover:border-brand-accent'
                   }
                 `}
                 title={`Volume Boost: ${volumeBoost}x`}
@@ -288,7 +287,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
           </div>
         </div>
       </div>
-      
+
       {/* Subtle instruction */}
       <p className="text-center text-xs text-brand-text-dim/60 mt-4">
         Click any line to jump to that moment
@@ -298,4 +297,3 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
 };
 
 export default FullAudioLyricsView;
-

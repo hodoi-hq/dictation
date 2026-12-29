@@ -39,7 +39,7 @@ interface VaultPracticeViewProps {
   vaultMetadata: VaultMetadata;
   vaultItem: VaultItem;
   vaultHandle: VaultHandle;
-  session: HodoiSession;
+  session: HodoiSession | null;
   onActivityQueued: () => void;
   onReset: () => void;
   onUpdateVaultMetadata: (updatedMetadata: VaultMetadata) => void;
@@ -104,16 +104,16 @@ const PracticeItemRow = React.memo<PracticeItemRowProps>(({
     <div data-cue-index={index} className="relative">
       <button
         onClick={handleSelectClick}
-        className={`w-full text-left flex items-start gap-2.5 p-2.5 rounded-lg transition-all duration-200 border ${
+        className={`w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl transition-all duration-200 border ${
           isCurrent
-            ? 'bg-brand-accent/10 text-white border-brand-accent/40'
+            ? 'bg-white/[0.10] text-white border-white/15'
             : isCompleted
-            ? 'border-transparent opacity-60 hover:opacity-100 hover:bg-white/5'
-            : 'border-transparent hover:bg-white/5'
+            ? 'border-transparent text-brand-text hover:bg-white/[0.05]'
+            : 'border-transparent text-brand-text-dim opacity-65 hover:opacity-100 hover:bg-white/[0.05]'
         }`}
       >
-        <span className={`shrink-0 w-7 h-7 flex items-center justify-center rounded-md font-mono text-[11px] ${
-          isCurrent ? 'bg-brand-accent text-brand-primary font-bold' : 'bg-white/5 text-brand-text-dim'
+        <span className={`shrink-0 w-7 h-7 flex items-center justify-center rounded-lg font-mono text-[11px] ${
+          isCurrent ? 'bg-white text-black font-bold' : 'bg-white/[0.06] text-brand-text-dim'
         }`}>
           {String(index + 1).padStart(2, '0')}
         </span>
@@ -909,7 +909,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     else playFullAudio();
   }, [isPlayingFullAudio, playFullAudio, pauseFullAudio]);
 
-  let textareaBorderClass = 'border-white/10 focus:border-brand-accent focus:ring-2 focus:ring-brand-accent/30';
+  let textareaBorderClass = 'border-white/10 focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20';
   if (inputStatus === 'correct') textareaBorderClass = 'border-brand-success ring-2 ring-brand-success/30';
   else if (inputStatus === 'incorrect') textareaBorderClass = 'border-brand-error ring-2 ring-brand-error/30';
 
@@ -954,12 +954,12 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             </div>
           </div>
           <div className="flex items-center justify-center gap-4 text-lg">
-            <span className="text-brand-accent font-bold text-3xl">{finalAccuracy.toFixed(1)}%</span>
+            <span className="text-brand-success font-bold text-3xl">{finalAccuracy.toFixed(1)}%</span>
             <span className="text-brand-text-dim">•</span>
             <span className="text-brand-text">{correctCount}/{practiceSet.items.length} correct</span>
           </div>
 
-          <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-brand-secondary border border-white/10">
+          <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.04] border border-white/[0.08]">
             {isCompleted ? (
               <>
                 <CheckCircleIcon className="w-5 h-5 text-brand-success" />
@@ -998,8 +998,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             onCycleVolumeBoost={cycleVolumeBoost}
           />
         ) : videoId ? (
-          <div className="w-full max-w-2xl mx-auto rounded-2xl border border-white/10 bg-brand-secondary overflow-hidden shadow-2xl">
-            <div className="border-b border-white/10 px-5 py-4">
+          <div className="w-full max-w-2xl mx-auto rounded-2xl border border-white/[0.07] bg-white/[0.035] overflow-hidden shadow-2xl">
+            <div className="border-b border-white/[0.06] px-5 py-4">
               <h3 className="text-sm font-semibold text-brand-accent uppercase tracking-widest">Transcript Review</h3>
               <p className="mt-1 text-xs text-brand-text-dim">
                 Subtitles-only YouTube item — no local audio file was downloaded.
@@ -1017,7 +1017,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     className={`w-full text-left rounded-xl border p-3 transition-colors ${
                       isSelected
                         ? 'border-brand-accent/40 bg-brand-accent/10'
-                        : 'border-white/5 bg-brand-primary/40 hover:border-white/15 hover:bg-white/5'
+                        : 'border-white/[0.06] bg-black/30 hover:border-white/10 hover:bg-white/[0.05]'
                     }`}
                   >
                     <div className="flex items-start gap-3">
@@ -1042,10 +1042,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         ) : null}
 
         <div className="flex justify-center gap-4 pt-2">
-          <button onClick={handleStartOver} className="px-6 py-2 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 transition-colors">
+          <button onClick={handleStartOver} className="px-6 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors">
             Practice Again
           </button>
-          <button onClick={onReset} className="px-6 py-2 bg-brand-elevated hover:bg-slate-700 border border-white/10 rounded-lg font-semibold transition-colors text-white">
+          <button onClick={onReset} className="px-6 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-semibold transition-colors text-white">
             Back to Vault
           </button>
         </div>
@@ -1060,19 +1060,17 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
       <div className="flex items-center gap-3">
         <button
           onClick={togglePlayPause}
-          className={`shrink-0 p-2.5 bg-brand-primary text-brand-accent rounded-full border border-white/10 hover:bg-sky-900/30 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-accent ${
-            isPlaying ? 'animate-pulse-glow' : ''
-          }`}
+          className="shrink-0 w-10 h-10 flex items-center justify-center bg-white text-black rounded-full hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-brand-accent"
           aria-label={isPlaying ? 'Pause media' : 'Play media'}
         >
-          {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5" />}
+          {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5 ml-0.5" />}
         </button>
-        <div className="flex items-center gap-2 w-full">
-          <span className="text-xs font-mono text-brand-text-dim tabular-nums">{formatSegmentTime(segmentTime)}</span>
+        <div className="flex items-center gap-2.5 w-full">
+          <span className="text-xs font-mono text-brand-text-dim tabular-nums w-12 text-right">{formatSegmentTime(segmentTime)}</span>
           <div
             ref={progressBarRef}
             onClick={handleSeek}
-            className="w-full h-2 bg-brand-primary rounded-full cursor-pointer group"
+            className="w-full h-1.5 bg-white/[0.08] rounded-full cursor-pointer group"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={segmentDuration}
@@ -1082,15 +1080,15 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               className="h-full bg-brand-accent rounded-full relative transition-[width] duration-100"
               style={{ width: `${segmentDuration > 0 ? (segmentTime / segmentDuration) * 100 : 0}%` }}
             >
-              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full opacity-0 group-hover:opacity-100 transition-all pointer-events-none -mr-1.5 group-hover:scale-125"></div>
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-all pointer-events-none -mr-1.5 group-hover:scale-125"></div>
             </div>
           </div>
-          <span className="text-xs font-mono text-brand-text-dim tabular-nums">{formatSegmentTime(segmentDuration)}</span>
+          <span className="text-xs font-mono text-brand-text-dim tabular-nums w-12">{formatSegmentTime(segmentDuration)}</span>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={toggleMute}
-            className="p-1.5 hover:bg-brand-primary rounded-full text-brand-text-dim hover:text-white transition-colors"
+            className="p-1.5 hover:bg-white/[0.06] rounded-full text-brand-text-dim hover:text-white transition-colors"
             aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
           >
             {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-5 h-5" /> : <SpeakerWaveIcon className="w-5 h-5" />}
@@ -1102,15 +1100,15 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             step="0.01"
             value={volume}
             onChange={handleVolumeChange}
-            className="w-20 md:w-28 h-1.5 bg-brand-primary rounded-lg appearance-none cursor-pointer accent-brand-accent"
+            className="w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
             aria-label="Volume control"
           />
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-brand-text-dim font-mono">
-        <span><kbd className="px-1.5 py-0.5 border border-white/10 bg-brand-primary rounded">Alt+R</kbd> Replay</span>
-        <span><kbd className="px-1.5 py-0.5 border border-white/10 bg-brand-primary rounded">Alt+&larr;/&rarr;</kbd> Seek ±1s</span>
-        <span><kbd className="px-1.5 py-0.5 border border-white/10 bg-brand-primary rounded">Alt+/</kbd> Hint</span>
+        <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> Replay</span>
+        <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> Seek ±1s</span>
+        <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+/</kbd> Hint</span>
       </div>
     </div>
   );
@@ -1135,7 +1133,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         />
       )}
       {mediaError && (
-        <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-sm text-rose-200">
+        <div className="p-3 rounded-2xl bg-rose-950/40 border border-rose-500/40 text-sm text-rose-200">
           {mediaError}
         </div>
       )}
@@ -1145,36 +1143,36 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onReset}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-brand-secondary hover:border-brand-accent/50 text-xs font-medium text-brand-text-dim hover:text-white transition-colors shrink-0"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-brand-text-dim hover:text-white transition-colors shrink-0"
             >
               <ArrowLeftIcon className="w-4 h-4" />
               Vault
             </button>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-semibold text-white truncate" title={practiceSet.name}>
-                {vaultMetadata.folder_display_name} <span className="text-brand-text-dim">/</span> {vaultItem.id}
+                {vaultItem.title || vaultItem.id}
               </h2>
             </div>
-            <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-mono text-brand-accent tabular-nums">
+            <span className="shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs font-mono text-brand-text tabular-nums">
               {currentIndex + 1} / {practiceSet.items.length}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {videoId && hasLocalAudio && (
-              <div className="flex items-center rounded-lg border border-white/10 bg-brand-secondary p-0.5 text-xs">
+              <div className="flex items-center rounded-full border border-white/[0.08] bg-white/[0.04] p-1 text-xs">
                 <button
                   onClick={() => handleMediaModeChange('video')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
-                    mediaMode === 'video' ? 'bg-brand-accent text-brand-primary' : 'text-brand-text-dim hover:text-white'
+                  className={`px-3 py-1 rounded-full font-semibold transition-colors ${
+                    mediaMode === 'video' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
                   }`}
                 >
                   Video
                 </button>
                 <button
                   onClick={() => handleMediaModeChange('audio')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
-                    mediaMode === 'audio' ? 'bg-brand-accent text-brand-primary' : 'text-brand-text-dim hover:text-white'
+                  className={`px-3 py-1 rounded-full font-semibold transition-colors ${
+                    mediaMode === 'audio' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
                   }`}
                 >
                   Audio
@@ -1182,7 +1180,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               </div>
             )}
             {videoId && !hasLocalAudio && (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
                 YouTube Stream
               </span>
@@ -1195,7 +1193,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                 id="playback-speed"
                 value={playbackSpeed}
                 onChange={handleSpeedChange}
-                className="bg-brand-secondary text-xs rounded-lg px-2 py-1.5 border border-white/10 hover:border-white/20 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
+                className="bg-white/[0.04] text-xs rounded-full px-3 py-1.5 border border-white/[0.08] hover:border-white/20 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
               >
                 <option value="0.25">0.25x</option>
                 <option value="0.5">0.5x</option>
@@ -1210,12 +1208,12 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             <button
               onClick={cycleVolumeBoost}
               disabled={mediaMode === 'video'}
-              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs transition-colors border ${
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs transition-colors border ${
                 mediaMode === 'video'
-                  ? 'bg-brand-secondary/50 text-brand-text-dim/50 border-white/5 cursor-not-allowed'
+                  ? 'bg-white/[0.02] text-brand-text-dim/50 border-white/5 cursor-not-allowed'
                   : volumeBoost > 1
                   ? 'bg-amber-500/15 text-brand-warning border-brand-warning/40'
-                  : 'bg-brand-secondary text-brand-text-dim border-white/10 hover:border-white/20'
+                  : 'bg-white/[0.04] text-brand-text-dim border-white/[0.08] hover:border-white/20'
               }`}
               title={mediaMode === 'video' ? 'Volume boost is available in Audio mode' : `Volume Boost: ${volumeBoost}x (click to cycle)`}
               aria-label={mediaMode === 'video' ? 'Volume boost is available in Audio mode' : `Volume boost ${volumeBoost}x`}
@@ -1227,14 +1225,14 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             <div className="relative">
               <button
                 onClick={() => setShowAudioSettings(prev => !prev)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-brand-secondary text-brand-text-dim hover:text-white border border-white/10 hover:border-white/20 transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs bg-white/[0.04] text-brand-text-dim hover:text-white border border-white/[0.08] hover:border-white/20 transition-colors"
                 title="Audio settings"
               >
                 <span>Settings</span>
                 <ChevronDownIcon className={`w-3.5 h-3.5 transition-transform ${showAudioSettings ? 'rotate-180' : ''}`} />
               </button>
               {showAudioSettings && (
-                <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-xl border border-white/10 bg-brand-elevated p-3 shadow-2xl space-y-3">
+                <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-2xl border border-white/[0.08] bg-brand-elevated p-4 shadow-2xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="correct-sound" className="text-xs text-brand-text-dim">Correct Sound</label>
                     <div className="flex items-center gap-2">
@@ -1243,7 +1241,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                         id="correct-sound"
                         value={correctSound}
                         onChange={(e) => setCorrectSound(e.target.value as CorrectSoundName)}
-                        className="bg-brand-primary text-sm rounded-md p-1 border border-white/10 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
+                        className="bg-black/40 text-sm rounded-lg p-1 border border-white/[0.08] focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
                       >
                         {Object.entries(correctSoundOptions).map(([key, { name }]) => (
                           <option key={key} value={key}>{name}</option>
@@ -1259,7 +1257,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                         id="incorrect-sound"
                         value={incorrectSound}
                         onChange={(e) => setIncorrectSound(e.target.value as IncorrectSoundName)}
-                        className="bg-brand-primary text-sm rounded-md p-1 border border-white/10 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
+                        className="bg-black/40 text-sm rounded-lg p-1 border border-white/[0.08] focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
                       >
                         {Object.entries(incorrectSoundOptions).map(([key, { name }]) => (
                           <option key={key} value={key}>{name}</option>
@@ -1273,10 +1271,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
             <button
               onClick={onToggleFocusMode}
-              className={`px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${
+              className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
                 focusMode
-                  ? 'bg-brand-accent/15 border-brand-accent/40 text-brand-accent'
-                  : 'bg-brand-secondary border-white/10 text-brand-text-dim hover:text-white hover:border-white/20'
+                  ? 'bg-white/[0.10] border-white/15 text-white font-semibold'
+                  : 'bg-white/[0.04] border-white/[0.08] text-brand-text-dim hover:text-white hover:border-white/20'
               }`}
               title={focusMode ? 'Show sidebar' : 'Hide sidebar for distraction-free typing'}
             >
@@ -1285,9 +1283,9 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           </div>
         </div>
 
-        <div className="w-full bg-brand-primary rounded-full h-1.5 overflow-hidden">
+        <div className="w-full bg-white/[0.06] rounded-full h-1 overflow-hidden">
           <div
-            className="bg-brand-accent h-full rounded-full transition-all duration-300 ease-out"
+            className="bg-brand-success h-full rounded-full transition-all duration-300 ease-out"
             style={{ width: `${((currentIndex + 1) / practiceSet.items.length) * 100}%` }}
           />
         </div>
@@ -1300,18 +1298,18 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               <div className="flex items-center justify-end">
                 <button
                   onClick={() => setShowVideo(prev => !prev)}
-                  className="px-2.5 py-1 rounded-lg text-xs border border-white/10 bg-brand-secondary text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+                  className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
                 >
                   {showVideo ? 'Hide Video' : 'Show Video'}
                 </button>
               </div>
               {ytError && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200 flex flex-wrap items-center justify-between gap-3">
                   <span>{ytError}</span>
                   {hasLocalAudio && (
                     <button
                       onClick={() => handleMediaModeChange('audio')}
-                      className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-100 hover:bg-rose-500/30 text-xs font-semibold whitespace-nowrap"
+                      className="px-3 py-1.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-100 hover:bg-rose-500/30 text-xs font-semibold whitespace-nowrap"
                     >
                       Switch to Audio Only (Offline)
                     </button>
@@ -1322,7 +1320,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                 className={showVideo ? 'w-full mx-auto' : 'hidden'}
                 style={{ maxWidth: 'min(48rem, calc(40vh * 16 / 9))' }}
               >
-                <div className="rounded-xl overflow-hidden border border-white/10 bg-black shadow-2xl">
+                <div className="rounded-2xl overflow-hidden bg-black shadow-[0_24px_64px_rgba(0,0,0,0.75)] ring-1 ring-white/10">
                   <YoutubeDictationPlayer
                     ref={ytPlayerRef}
                     videoId={videoId!}
@@ -1338,11 +1336,11 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             </div>
           )}
 
-          <div className="rounded-xl border border-white/10 bg-brand-secondary/80 p-4">
+          <div className="rounded-2xl bg-white/[0.04] backdrop-blur-md border border-white/[0.08] px-5 py-3.5">
             {MediaPlayerControls}
           </div>
 
-          <div className="rounded-xl border border-white/10 bg-brand-secondary p-4 sm:p-5 space-y-4">
+          <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] p-5 space-y-4">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-sm text-brand-text-dim">
                 {isEnglishMode ? 'Listen and type what you hear:' : 'Listen and type the Hanzi:'}
@@ -1350,7 +1348,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               {hintText && (
                 <button
                   onClick={handleShowHint}
-                  className="flex items-center gap-2 text-sm text-brand-text-dim hover:text-brand-accent transition-colors"
+                  className="flex items-center gap-2 text-sm text-brand-text-dim hover:text-white transition-colors"
                   title="Toggle Hint (Alt + /)"
                 >
                   {showHint ? <EyeSlashIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
@@ -1363,7 +1361,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             </div>
 
             {showHint && hintText && (
-              <div className="animate-fade-in bg-brand-primary/60 border border-white/5 p-3.5 rounded-lg">
+              <div className="animate-fade-in bg-black/40 border border-white/[0.08] p-4 rounded-xl">
                 <p className="text-2xl text-white font-semibold">{hintText}</p>
               </div>
             )}
@@ -1375,12 +1373,12 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               placeholder={isEnglishMode ? 'Type English dictation here...' : 'Type Chinese dictation here...'}
               disabled={isCorrect || showAnswer}
               rows={3}
-              className={`w-full bg-brand-primary border rounded-xl p-3.5 text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-y transition-all duration-200 ${textareaBorderClass} disabled:bg-slate-900/60 disabled:text-slate-500 disabled:cursor-not-allowed`}
+              className={`w-full bg-black/50 border rounded-xl p-4 text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-y transition-all duration-200 ${textareaBorderClass} disabled:opacity-60 disabled:cursor-not-allowed`}
             />
 
             {diff && (
               <div ref={feedbackRef} className="animate-pop-in space-y-3">
-                <div className={`flex items-center gap-3 p-3 rounded-lg border ${
+                <div className={`flex items-center gap-3 p-3.5 rounded-xl border ${
                   isCorrect ? 'bg-emerald-950/40 border-emerald-500/30 text-brand-success' : 'bg-rose-950/40 border-rose-500/30 text-brand-error'
                 }`}>
                   {isCorrect ? <AnimatedCheckIcon className="w-6 h-6" /> : <AnimatedXMarkIcon className="w-6 h-6" />}
@@ -1407,7 +1405,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                       }
                       setShowAnswer(!showAnswer);
                     }}
-                    className="flex justify-between items-center w-full text-left p-2 rounded-lg hover:bg-white/5 transition-colors"
+                    className="flex justify-between items-center w-full text-left p-2.5 rounded-xl hover:bg-white/[0.05] transition-colors"
                   >
                     <span className="font-semibold text-brand-text-dim text-sm">
                       {showAnswer ? 'Hide' : 'Show'} {isEnglishMode ? 'Full Answer' : 'Full Answer & Pinyin'}
@@ -1415,7 +1413,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     <ChevronDownIcon className={`w-5 h-5 text-brand-text-dim transition-transform ${showAnswer ? 'rotate-180' : ''}`} />
                   </button>
                   <div className={`overflow-hidden transition-all duration-500 ease-in-out ${showAnswer ? 'max-h-96' : 'max-h-0'}`}>
-                    <div className="mt-2 p-4 bg-brand-primary rounded-lg space-y-3 border-l-4 border-brand-accent">
+                    <div className="mt-2 p-4 bg-black/40 rounded-xl space-y-3 border-l-2 border-brand-accent">
                       <div>
                         <p className="text-xs font-semibold text-brand-text-dim uppercase tracking-wider">Correct Answer</p>
                         <p className="text-xl text-white font-semibold">{currentItem.text}</p>
@@ -1442,7 +1440,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               {isCorrect || showAnswer ? (
                 <button
                   onClick={handleNext}
-                  className="px-8 py-2.5 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 transition-colors"
+                  className="px-8 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors"
                 >
                   {currentIndex === practiceSet.items.length - 1 ? 'Finish' : 'Next'}
                 </button>
@@ -1450,7 +1448,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                 <button
                   onClick={handleCheckAnswer}
                   disabled={!userInput || isChecking}
-                  className="min-w-44 px-8 py-2.5 bg-brand-accent text-brand-primary font-bold rounded-lg hover:bg-sky-300 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+                  className="min-w-48 px-8 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
                 >
                   {isChecking ? (
                     <span className="flex items-center justify-center gap-2">
@@ -1464,15 +1462,15 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           </div>
 
           {youtubeUrl && mediaMode === 'audio' && (
-            <div className="rounded-xl border border-white/10 bg-brand-secondary/70 p-4 animate-fade-in">
+            <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] p-4 animate-fade-in">
               <YoutubeEmbed youtubeUrl={youtubeUrl} isSmall={!!diff} />
             </div>
           )}
         </div>
 
         <div className="lg:col-span-4 xl:col-span-3 min-w-0">
-          <div className="rounded-xl border border-white/10 bg-brand-secondary lg:sticky lg:top-4 lg:h-[calc(100vh-8.5rem)] flex flex-col">
-            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
+          <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] lg:sticky lg:top-4 lg:h-[calc(100vh-8.5rem)] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.06]">
               <h3 className="text-sm font-semibold text-white">Practice Items</h3>
               <span className="text-xs font-mono text-brand-text-dim tabular-nums">
                 {answeredCorrectly.size} / {practiceSet.items.length}

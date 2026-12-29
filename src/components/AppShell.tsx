@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { VaultMetadata } from '../types';
 import type { HodoiSession } from '../services/hodoiAuth';
 import { VaultService } from '../services/vaultService';
-import { HodoiAccountBar } from './HodoiGate';
-import { Bars3Icon, FolderOpenIcon, PlusIcon, XMarkIcon } from './icons';
+import { Bars3Icon, FolderOpenIcon, PlusIcon, UserCircleIcon, XMarkIcon } from './icons';
 
 export interface RecentVault {
   folderPath: string;
@@ -12,16 +11,15 @@ export interface RecentVault {
 }
 
 interface AppShellProps {
-  session: HodoiSession;
+  session: HodoiSession | null;
   pendingCount: number;
-  onSynced: () => void;
-  onSignOut: () => void;
   vaults: RecentVault[];
   activeMetadata: VaultMetadata | null;
   onSelectVault: (vault: RecentVault) => void;
   onOpenFolder: () => void;
   activeView: string;
   onManageVaults: () => void;
+  onAccount: () => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   children: React.ReactNode;
@@ -30,14 +28,13 @@ interface AppShellProps {
 const AppShell: React.FC<AppShellProps> = ({
   session,
   pendingCount,
-  onSynced,
-  onSignOut,
   vaults,
   activeMetadata,
   onSelectVault,
   onOpenFolder,
   activeView,
   onManageVaults,
+  onAccount,
   focusMode,
   onToggleFocusMode,
   children,
@@ -65,6 +62,13 @@ const AppShell: React.FC<AppShellProps> = ({
       ? 'fixed inset-y-0 left-0 z-50 flex'
       : 'hidden lg:flex';
 
+  const navItemClass = (active: boolean) =>
+    `w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm transition-colors ${
+      active
+        ? 'bg-white/[0.10] text-white font-semibold'
+        : 'text-brand-text-dim hover:text-white hover:bg-white/[0.06]'
+    }`;
+
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-brand-primary text-brand-text">
       {mobileOpen && !focusMode && (
@@ -75,31 +79,73 @@ const AppShell: React.FC<AppShellProps> = ({
         />
       )}
 
-      <aside className={`${asideClass} w-64 shrink-0 flex-col border-r border-white/10 bg-[#0D1424] lg:static`}>
-        <div className="flex items-center justify-between gap-2 px-4 py-4 border-b border-white/10">
+      <aside className={`${asideClass} w-64 shrink-0 flex-col bg-[#050507] border-r border-white/[0.06] lg:static`}>
+        <div className="flex items-center justify-between gap-2 px-4 py-5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-brand-accent/15 border border-brand-accent/30 flex items-center justify-center text-brand-accent font-black shrink-0">
+            <div className="w-9 h-9 rounded-2xl bg-white text-black flex items-center justify-center font-black text-sm shrink-0">
               H
             </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-white tracking-tight truncate">HODOI Dictation</p>
-              <p className="text-[10px] text-brand-text-dim uppercase tracking-wider">Local studio</p>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-base font-bold text-white tracking-tight">HODOI</span>
+              <span className="rounded-full bg-white/[0.06] border border-white/[0.08] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-brand-text-dim">
+                Dictation
+              </span>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-brand-text-dim hover:text-white hover:bg-white/5"
+            className="lg:hidden p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
             aria-label="Close navigation"
           >
             <XMarkIcon className="w-4 h-4" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-4">
-          <div>
-            <div className="flex items-center justify-between px-1 mb-2">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-brand-text-dim">Vaults</h2>
+        <nav className="flex-1 overflow-y-auto px-3 pb-3 space-y-5">
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                onManageVaults();
+                setMobileOpen(false);
+              }}
+              className={navItemClass(activeView === 'vault_library')}
+            >
+              <FolderOpenIcon className="w-4 h-4 shrink-0" />
+              Manage Vaults
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onAccount();
+                setMobileOpen(false);
+              }}
+              className={navItemClass(activeView === 'account')}
+            >
+              <UserCircleIcon className="w-4 h-4 shrink-0" />
+              Account
+              <span className="ml-auto flex items-center">
+                {pendingCount > 0 ? (
+                  <span className="min-w-[1.25rem] rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-center text-[10px] font-semibold text-brand-accent tabular-nums">
+                    {pendingCount}
+                  </span>
+                ) : session ? (
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-success" aria-label="Connected" />
+                ) : (
+                  <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-brand-text-dim">
+                    Guest
+                  </span>
+                )}
+              </span>
+            </button>
+          </div>
+
+          <div className="border-t border-white/[0.06] pt-4">
+            <div className="flex items-center justify-between px-2 mb-2">
+              <h2 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-text-dim">
+                Your Vaults
+              </h2>
               <span className="text-[10px] text-brand-text-dim tabular-nums">{vaults.length}</span>
             </div>
             <div className="space-y-1">
@@ -118,14 +164,23 @@ const AppShell: React.FC<AppShellProps> = ({
                       setMobileOpen(false);
                     }}
                     title={vault.folderPath}
-                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-sm transition-colors border ${
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-sm transition-colors border ${
                       isActive
-                        ? 'bg-brand-accent/10 border-brand-accent/30 text-white'
-                        : 'border-transparent text-brand-text-dim hover:text-white hover:bg-white/5'
+                        ? 'bg-white/[0.08] border-white/[0.08] text-white'
+                        : 'border-transparent text-brand-text-dim hover:text-white hover:bg-white/[0.05]'
                     }`}
                   >
-                    <FolderOpenIcon className={`w-4 h-4 shrink-0 ${isActive ? 'text-brand-accent' : ''}`} />
-                    <span className="truncate flex-1 text-[13px]">{vault.displayName}</span>
+                    <span
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        isActive ? 'bg-white/[0.08] text-white' : 'bg-white/[0.04] text-brand-text-dim'
+                      }`}
+                    >
+                      <FolderOpenIcon className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="flex-1 min-w-0 flex items-center gap-1.5">
+                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-brand-success shrink-0" />}
+                      <span className="truncate text-[13px]">{vault.displayName}</span>
+                    </span>
                     <span className="shrink-0 text-[10px] font-mono text-brand-text-dim tabular-nums">
                       {counts.completed}/{counts.total}
                     </span>
@@ -133,55 +188,59 @@ const AppShell: React.FC<AppShellProps> = ({
                 );
               })}
             </div>
-          </div>
-
-          <div className="space-y-1">
             <button
               type="button"
               onClick={() => {
                 onOpenFolder();
                 setMobileOpen(false);
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/10 bg-white/[0.03] text-sm text-brand-text hover:border-brand-accent/40 hover:text-brand-accent transition-colors"
+              className="mt-2 w-full flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-xs text-brand-text-dim hover:text-white hover:bg-white/[0.06] transition-colors"
             >
-              <PlusIcon className="w-4 h-4" />
+              <PlusIcon className="w-3.5 h-3.5" />
               Open Folder
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onManageVaults();
-                setMobileOpen(false);
-              }}
-              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border text-sm transition-colors ${
-                activeView === 'vault_library'
-                  ? 'bg-brand-accent/10 border-brand-accent/30 text-white'
-                  : 'border-transparent text-brand-text-dim hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <FolderOpenIcon className={`w-4 h-4 ${activeView === 'vault_library' ? 'text-brand-accent' : ''}`} />
-              Manage Vaults
             </button>
           </div>
         </nav>
 
-        <div className="p-3 border-t border-white/10">
-          <HodoiAccountBar
-            session={session}
-            pendingCount={pendingCount}
-            onSynced={onSynced}
-            onSignOut={onSignOut}
-          />
+        <div className="p-3 border-t border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => {
+              onAccount();
+              setMobileOpen(false);
+            }}
+            className="w-full flex items-center gap-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.06] px-3 py-2.5 text-left transition-colors"
+          >
+            <span className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0 text-white">
+              {session ? (
+                <span className="text-xs font-bold">{session.displayName.slice(0, 1).toUpperCase()}</span>
+              ) : (
+                <UserCircleIcon className="w-4 h-4" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-white">
+                {session ? session.displayName : 'Local Guest'}
+              </span>
+              <span className="block truncate text-[11px] text-brand-text-dim">
+                {session
+                  ? session.mode === 'connect'
+                    ? 'HODOI Connected'
+                    : 'Local rehearsal'
+                  : 'Link HODOI account'}
+              </span>
+            </span>
+          </button>
         </div>
       </aside>
 
       <div className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
-        <div className="lg:hidden flex items-center gap-2 px-4 py-3 border-b border-white/10 bg-[#0D1424] shrink-0">
+        <div className="lg:hidden flex items-center gap-2 px-4 py-3 border-b border-white/[0.06] bg-[#050507] shrink-0">
           {!focusMode && (
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="p-1.5 rounded-lg text-brand-text-dim hover:text-white hover:bg-white/5"
+              className="p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
               aria-label="Open navigation"
             >
               <Bars3Icon className="w-5 h-5" />
@@ -191,18 +250,18 @@ const AppShell: React.FC<AppShellProps> = ({
         </div>
 
         {focusMode && (
-          <div className="hidden lg:flex items-center px-4 py-2 border-b border-white/10 bg-[#0D1424]/60 shrink-0">
+          <div className="hidden lg:flex items-center px-4 py-2 border-b border-white/[0.06] bg-[#050507]/70 shrink-0">
             <button
               type="button"
               onClick={onToggleFocusMode}
-              className="px-2.5 py-1 rounded-lg border border-white/10 text-xs text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+              className="px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-xs text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
             >
               Show Sidebar
             </button>
           </div>
         )}
 
-        <main className="flex-1 min-w-0 h-full overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
+        <main className="flex-1 min-w-0 h-full overflow-y-auto studio-backdrop px-5 sm:px-7 lg:px-9 py-6">
           {children}
         </main>
       </div>

@@ -53,8 +53,8 @@ const en = {
   'theme.appearanceDesc': 'Choose how HODOI Dictation looks on your screen.',
   'theme.switchToLight': 'Switch to light mode',
   'theme.switchToDark': 'Switch to dark mode',
-  'theme.darkDesc': 'SimpMusic obsidian studio',
-  'theme.lightDesc': 'Clean daylight studio',
+  'theme.darkDesc': 'Warm graphite smoked glass',
+  'theme.lightDesc': 'Warm paper frosted glass',
 
   // Onboarding
   'onboarding.createFirstVault': 'Create your first vault',
@@ -553,8 +553,8 @@ const vi: Record<TranslationKey, string> = {
   'theme.appearanceDesc': 'Chọn cách HODOI Dictation hiển thị trên màn hình của bạn.',
   'theme.switchToLight': 'Chuyển sang giao diện sáng',
   'theme.switchToDark': 'Chuyển sang giao diện tối',
-  'theme.darkDesc': 'Phòng thu obsidian SimpMusic',
-  'theme.lightDesc': 'Phòng thu ánh sáng ban ngày',
+  'theme.darkDesc': 'Kính khói ấm khi học đêm',
+  'theme.lightDesc': 'Giấy ấm kính mờ dịu mắt',
 
   // Onboarding
   'onboarding.createFirstVault': 'Tạo vault đầu tiên của bạn',

@@ -114,39 +114,39 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
     : 0;
 
   return (
-    <div className="flex flex-col gap-4 lg:h-full overflow-hidden">
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="flex flex-col gap-3.5 lg:h-full lg:min-h-0 max-w-[1440px] mx-auto w-full lg:overflow-hidden">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={onReset}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-brand-text-dim hover:text-white transition-colors shrink-0"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-card text-xs font-medium text-brand-text-dim hover:text-brand-text transition-colors shrink-0"
           >
             <ArrowLeftIcon className="w-4 h-4" />
             {t('practice.backToVault')}
           </button>
-          <h2 className="text-sm sm:text-base font-semibold text-white truncate" title={title}>
+          <h2 className="text-sm sm:text-base font-semibold text-brand-text truncate" title={title}>
             {title}
           </h2>
-          <span className="inline-flex shrink-0 items-center rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs font-mono text-brand-text-dim tabular-nums">
+          <span className="hidden sm:inline-flex shrink-0 items-center rounded-full glass-well px-3 py-1 text-xs font-mono text-brand-text-dim tabular-nums">
             {t('listen.listenOnlyBadge')} • {items.length} {t('listen.lines')} • {formatTime(duration)}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {canSwitchMedia && (
-            <div className="flex items-center rounded-full border border-white/[0.08] bg-white/[0.04] p-1 text-xs">
+            <div className="flex items-center rounded-xl glass-well p-0.5 text-xs">
               <button
                 onClick={() => onSwitchMedia('video')}
-                className={`px-3 py-1 rounded-full font-semibold transition-colors ${
-                  mediaMode === 'video' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                  mediaMode === 'video' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
                 }`}
               >
                 {t('practice.video')}
               </button>
               <button
                 onClick={() => onSwitchMedia('audio')}
-                className={`px-3 py-1 rounded-full font-semibold transition-colors ${
-                  mediaMode === 'audio' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
+                  mediaMode === 'audio' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
                 }`}
               >
                 {t('practice.audio')}
@@ -156,26 +156,26 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
           <button
             onClick={() => setAutoScroll(prev => !prev)}
             aria-pressed={autoScroll}
-            className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+            className={`px-3 py-1.5 rounded-xl text-xs transition-all ${
               autoScroll
-                ? 'bg-white/[0.10] border-white/15 text-white font-semibold'
-                : 'bg-white/[0.04] border-white/[0.08] text-brand-text-dim hover:text-white hover:border-white/20'
+                ? 'glass-pill text-brand-text font-semibold'
+                : 'glass-card text-brand-text-dim hover:text-brand-text'
             }`}
           >
             {t('listen.autoScroll')}
           </button>
           <button
             onClick={onSwitchToDictation}
-            className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+            className="px-3 py-1.5 rounded-xl text-xs bg-white text-black font-semibold hover:opacity-90 transition-all"
           >
             {t('listen.switchToDictation')}
           </button>
           <button
             onClick={onToggleFocusMode}
-            className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+            className={`px-3 py-1.5 rounded-xl text-xs transition-all ${
               focusMode
-                ? 'bg-white/[0.10] border-white/15 text-white font-semibold'
-                : 'bg-white/[0.04] border-white/[0.08] text-brand-text-dim hover:text-white hover:border-white/20'
+                ? 'glass-pill text-brand-text font-semibold'
+                : 'glass-card text-brand-text-dim hover:text-brand-text'
             }`}
           >
             {focusMode ? t('nav.showSidebar') : t('nav.zenMode')}
@@ -183,33 +183,45 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-hidden">
-        <div className="lg:col-span-5 flex flex-col justify-center gap-4 min-w-0">
-          {mediaNode}
-          <div className="space-y-2 min-w-0">
-            <h3 className="text-lg sm:text-xl font-bold text-white truncate" title={title}>{title}</h3>
-            <p className="text-sm text-brand-text-dim truncate">{vaultName}</p>
-            <div className="text-xs font-mono text-brand-text-dim tabular-nums">
-              {items.length > 0
-                ? t('listen.lineProgress', { current: activeIndex >= 0 ? activeIndex + 1 : 1, total: items.length })
-                : t('listen.noLines')}
+      {/* Balanced 5:7 split on desktop; both sides stay fitted inside viewport height */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 overflow-hidden">
+        <div className="lg:col-span-5 flex flex-col justify-center gap-3.5 min-w-0 lg:min-h-0">
+          <div className="glass-card rounded-2xl p-4 space-y-3.5">
+            {mediaNode}
+            <div className="space-y-1.5 min-w-0 px-0.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold text-brand-text truncate" title={title}>{title}</h3>
+                  <p className="text-xs text-brand-text-dim truncate mt-0.5">{vaultName}</p>
+                </div>
+                {items.length > 0 && (
+                  <span className="shrink-0 font-dot text-base text-brand-accent tabular-nums">
+                    {String(activeIndex >= 0 ? activeIndex + 1 : 1).padStart(2, '0')} / {items.length}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-brand-text-dim font-mono pt-1 border-t border-white/[0.06]">
+                {t('listen.shortcutsLine')}
+              </p>
             </div>
-            <p className="text-[11px] text-brand-text-dim/80 font-mono">
-              {t('listen.shortcutsLine')}
-            </p>
           </div>
         </div>
 
-        <div className="lg:col-span-7 min-h-0 flex flex-col rounded-2xl bg-white/[0.03] border border-white/[0.07] overflow-hidden">
+        <div className="lg:col-span-7 min-h-0 flex flex-col rounded-2xl glass-card overflow-hidden">
+          <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 py-3 border-b border-white/[0.06]">
+            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-text-dim">
+              {t('listen.listenOnlyBadge')}
+            </span>
+            <span className="text-xs font-mono text-brand-text-dim tabular-nums">
+              {items.length > 0
+                ? t('listen.lineProgress', { current: activeIndex >= 0 ? activeIndex + 1 : 1, total: items.length })
+                : t('listen.noLines')}
+            </span>
+          </div>
           <div
             ref={lyricsContainerRef}
-            className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-6 scroll-smooth max-h-[48vh] lg:max-h-none lyrics-scroll-container"
-            style={{
-              maskImage: 'linear-gradient(to bottom, transparent 0%, black 7%, black 93%, transparent 100%)',
-              WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 7%, black 93%, transparent 100%)',
-            }}
+            className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 scroll-smooth max-h-[46vh] lg:max-h-none lyrics-scroll-container space-y-1.5"
           >
-            <div className="h-14" />
             {items.map((item, index) => {
               const isActive = index === activeIndex;
               const isPast = index < activeIndex;
@@ -219,41 +231,37 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   type="button"
                   ref={isActive ? activeLineRef : null}
                   onClick={() => handleLineClick(item.startTime)}
-                  className={`w-full text-left flex items-start gap-3.5 px-4 py-3 rounded-xl transition-all duration-300 group ${
+                  className={`w-full text-left flex items-start gap-3 px-3.5 py-3 rounded-xl transition-all duration-200 group border ${
                     isActive
-                      ? 'bg-white/[0.07] border border-white/[0.10]'
-                      : 'border border-transparent hover:bg-white/[0.03]'
+                      ? 'glass-pill'
+                      : 'border-transparent hover:bg-white/[0.06]'
                   }`}
                 >
-                  <span className={`font-mono text-xs tabular-nums shrink-0 mt-1.5 ${
-                    isActive ? 'text-brand-accent' : 'text-brand-text-dim/50'
+                  <span className={`font-mono text-[11px] tabular-nums shrink-0 mt-1 ${
+                    isActive ? 'text-brand-accent font-semibold' : 'text-brand-text-dim/65'
                   }`}>
                     {formatTime(item.startTime)}
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className={`block leading-snug transition-all duration-300 ${
+                    <span className={`block leading-snug transition-all duration-200 ${
                       isActive
-                        ? 'text-lg sm:text-xl xl:text-2xl font-bold text-white'
+                        ? 'text-base sm:text-lg font-semibold text-brand-text'
                         : isPast
-                        ? 'text-base sm:text-lg font-medium text-white/35 group-hover:text-white/80'
-                        : 'text-base sm:text-lg font-medium text-white/55 group-hover:text-white/90'
+                        ? 'text-sm sm:text-base font-medium text-brand-text-dim/65 group-hover:text-brand-text'
+                        : 'text-sm sm:text-base font-medium text-brand-text-dim group-hover:text-brand-text'
                     }`}>
                       {item.text}
                     </span>
                     {item.reading && (
-                      <span className={`block mt-1 font-mono text-sm transition-opacity duration-300 ${
-                        isActive
-                          ? 'text-brand-text-dim'
-                          : 'text-brand-text-dim/70 opacity-0 group-hover:opacity-70'
+                      <span className={`block mt-1 font-mono text-xs transition-opacity duration-200 ${
+                        isActive ? 'text-brand-text-dim' : 'text-brand-text-dim/75'
                       }`}>
                         {item.reading}
                       </span>
                     )}
                     {item.translation && (
-                      <span className={`block mt-1 text-sm transition-opacity duration-300 ${
-                        isActive
-                          ? 'text-brand-accent'
-                          : 'text-brand-text-dim opacity-0 group-hover:opacity-70'
+                      <span className={`block mt-1 text-xs sm:text-sm transition-opacity duration-200 ${
+                        isActive ? 'text-brand-accent' : 'text-brand-text-dim/80'
                       }`}>
                         {item.translation}
                       </span>
@@ -262,17 +270,17 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 </button>
               );
             })}
-            <div className="h-14" />
           </div>
         </div>
       </div>
 
-      <div className="shrink-0 rounded-2xl bg-white/[0.04] backdrop-blur-md border border-white/[0.08] px-5 py-3.5 space-y-2.5">
+      {/* Smoked Liquid-Glass Hardware Control Dock */}
+      <div className="shrink-0 rounded-2xl glass-player px-5 py-3 space-y-2">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-mono text-brand-text-dim tabular-nums w-12 text-right">{formatTime(currentTime)}</span>
+          <span className="text-xs font-mono text-white/70 tabular-nums w-12 text-right">{formatTime(currentTime)}</span>
           <div
             onClick={handleProgressClick}
-            className="flex-1 min-w-0 h-1.5 bg-white/[0.08] rounded-full cursor-pointer group"
+            className="flex-1 min-w-0 h-1.5 bg-white/15 rounded-full cursor-pointer group"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={duration}
@@ -285,17 +293,17 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none -mr-1.5" />
             </div>
           </div>
-          <span className="text-xs font-mono text-brand-text-dim tabular-nums w-12">{formatTime(duration)}</span>
+          <span className="text-xs font-mono text-white/70 tabular-nums w-12">{formatTime(duration)}</span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <button
               onClick={onToggleMute}
-              className="p-1.5 hover:bg-white/[0.06] rounded-full text-brand-text-dim hover:text-white transition-colors"
+              className="p-1.5 hover:bg-white/10 rounded-full text-white/75 hover:text-white transition-colors"
               aria-label={isMuted || volume === 0 ? t('practice.unmute') : t('practice.mute')}
             >
-              {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-5 h-5" /> : <SpeakerWaveIcon className="w-5 h-5" />}
+              {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-4 h-4" /> : <SpeakerWaveIcon className="w-4 h-4" />}
             </button>
             <input
               type="range"
@@ -312,26 +320,26 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={onPrevLine}
-              className="p-2 rounded-full hover:bg-white/[0.06] text-brand-text-dim hover:text-white transition-colors"
+              className="p-2 rounded-full hover:bg-white/10 text-white/75 hover:text-white transition-colors"
               aria-label={t('listen.prevLine')}
               title={t('listen.prevLine')}
             >
-              <BackwardIcon className="w-5 h-5" />
+              <BackwardIcon className="w-4 h-4" />
             </button>
             <button
               onClick={onTogglePlayback}
-              className="w-11 h-11 flex items-center justify-center bg-white text-black rounded-full shadow-xl hover:scale-105 active:scale-95 transition-transform"
+              className="w-10 h-10 flex items-center justify-center bg-brand-accent text-white rounded-full shadow-[0_6px_18px_-4px_rgba(235,84,50,0.75)] hover:scale-105 active:scale-95 transition-transform"
               aria-label={isPlaying ? t('practice.pauseMedia') : t('practice.playMedia')}
             >
               {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5 ml-0.5" />}
             </button>
             <button
               onClick={onNextLine}
-              className="p-2 rounded-full hover:bg-white/[0.06] text-brand-text-dim hover:text-white transition-colors"
+              className="p-2 rounded-full hover:bg-white/10 text-white/75 hover:text-white transition-colors"
               aria-label={t('listen.nextLine')}
               title={t('listen.nextLine')}
             >
-              <ForwardIcon className="w-5 h-5" />
+              <ForwardIcon className="w-4 h-4" />
             </button>
           </div>
 
@@ -339,7 +347,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             <select
               value={playbackSpeed}
               onChange={(e) => onSpeedChange(parseFloat(e.target.value))}
-              className="bg-white/[0.04] text-xs rounded-full px-3 py-1.5 border border-white/[0.08] hover:border-white/20 focus:border-brand-accent focus:outline-none text-brand-text"
+              className="bg-white/10 text-xs rounded-xl px-2.5 py-1.5 border border-white/15 hover:border-white/30 focus:border-brand-accent focus:outline-none text-white"
               aria-label={t('practice.playbackSpeed')}
             >
               <option value="0.5">0.5x</option>
@@ -352,12 +360,12 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             <button
               onClick={onCycleVolumeBoost}
               disabled={mediaMode === 'video'}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs transition-colors border ${
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs transition-colors border ${
                 mediaMode === 'video'
-                  ? 'bg-white/[0.02] text-brand-text-dim/50 border-white/5 cursor-not-allowed'
+                  ? 'bg-white/5 text-white/35 border-white/10 cursor-not-allowed'
                   : volumeBoost > 1
-                  ? 'bg-amber-500/15 text-brand-warning border-brand-warning/40'
-                  : 'bg-white/[0.04] text-brand-text-dim border-white/[0.08] hover:border-white/20'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                  : 'bg-white/10 text-white/80 border-white/15 hover:border-white/30'
               }`}
               title={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
             >

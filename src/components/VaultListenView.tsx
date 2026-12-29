@@ -336,8 +336,11 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   let mediaNode: React.ReactNode;
   if (mediaMode === 'video' && videoId) {
     mediaNode = (
-      <div className="space-y-2">
-        <div className="w-full rounded-2xl overflow-hidden bg-black shadow-[0_24px_64px_rgba(0,0,0,0.75)] ring-1 ring-white/10">
+      <div className="space-y-2 w-full">
+        <div
+          className="w-full mx-auto rounded-2xl overflow-hidden bg-black shadow-[0_18px_42px_-16px_rgba(15,13,11,0.55)] ring-1 ring-white/10"
+          style={{ maxWidth: 'min(34rem, calc(40vh * 16 / 9))' }}
+        >
           <YoutubeDictationPlayer
             ref={ytPlayerRef}
             videoId={videoId}
@@ -358,15 +361,18 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
     );
   } else {
     mediaNode = (
-      <div className="space-y-2">
-        <div className="relative aspect-video w-full rounded-2xl overflow-hidden border border-white/[0.08] bg-black shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(56,189,248,0.24),transparent_55%),radial-gradient(circle_at_75%_80%,rgba(16,185,129,0.18),transparent_50%),linear-gradient(135deg,#141418,#050507)]" />
+      <div className="space-y-2 w-full">
+        <div
+          className="relative aspect-video w-full mx-auto rounded-2xl overflow-hidden border border-white/10 bg-[#171614] shadow-[0_18px_42px_-16px_rgba(15,13,11,0.55)]"
+          style={{ maxWidth: 'min(34rem, calc(40vh * 16 / 9))' }}
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_75%_22%,rgba(235,84,50,0.28),transparent_52%),radial-gradient(circle_at_24%_82%,rgba(54,185,126,0.18),transparent_50%),linear-gradient(155deg,#241f1b,#131210)]" />
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-            <div className="w-16 h-16 rounded-full border border-white/[0.08] bg-black/40 flex items-center justify-center">
-              <MusicalNoteIcon className="w-7 h-7 text-white/70" />
+            <div className="w-14 h-14 rounded-full border border-white/15 bg-black/40 backdrop-blur-md flex items-center justify-center">
+              <MusicalNoteIcon className="w-6 h-6 text-white/80" />
             </div>
             {activeLine && (
-              <p className="max-w-md text-sm sm:text-base font-medium text-white/75 line-clamp-2">{activeLine.text}</p>
+              <p className="max-w-md text-sm sm:text-base font-medium text-white/85 line-clamp-2">{activeLine.text}</p>
             )}
           </div>
         </div>
@@ -380,7 +386,7 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   }
 
   return (
-    <div className="lg:h-full flex flex-col">
+    <div className="lg:h-full lg:min-h-0 flex flex-col">
       {mediaUrl && (
         <audio
           ref={mediaRef}

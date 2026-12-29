@@ -35,9 +35,9 @@ const App: React.FC = () => {
   const { hasSelectedLang, lang, setLang, t } = useI18n();
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
-      return localStorage.getItem('dictation-theme') === 'light' ? 'light' : 'dark';
+      return localStorage.getItem('dictation-theme') === 'dark' ? 'dark' : 'light';
     } catch {
-      return 'dark';
+      return 'light';
     }
   });
   const [view, setView] = useState<AppView>(getInitialView);
@@ -306,12 +306,17 @@ const App: React.FC = () => {
   if (!hasSelectedLang) {
     return (
       <div className="h-screen w-screen overflow-hidden bg-brand-primary text-brand-text studio-backdrop flex items-center justify-center p-6">
-        <div className="w-full max-w-2xl rounded-2xl border border-white/[0.07] bg-white/[0.035] p-8 space-y-6 shadow-2xl">
+        <div className="w-full max-w-2xl rounded-2xl glass-card p-8 space-y-6">
           <div className="text-center space-y-3">
-            <div className="mx-auto w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center font-black text-xl">
-              H
+            <div className="mx-auto w-12 h-12 rounded-2xl glass-well flex items-center justify-center text-brand-accent">
+              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="12" y1="3" x2="12" y2="21" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                <line x1="18.4" y1="5.6" x2="5.6" y2="18.4" />
+              </svg>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-bold text-brand-text tracking-tight">
               {t('lang.chooseLanguageTitle')}
             </h1>
             <p className="text-sm text-brand-text-dim">{t('lang.chooseLanguageSubtitle')}</p>
@@ -324,13 +329,13 @@ const App: React.FC = () => {
                   key={choice.value}
                   type="button"
                   onClick={() => setLang(choice.value)}
-                  className={`rounded-2xl border p-5 text-center transition-colors ${
+                  className={`rounded-2xl border p-5 text-center transition-all ${
                     active
-                      ? 'border-brand-accent/70 bg-brand-accent/10'
-                      : 'border-white/[0.08] bg-white/[0.03] hover:border-white/[0.18] hover:bg-white/[0.07]'
+                      ? 'border-brand-accent bg-brand-accent/10 shadow-sm'
+                      : 'glass-well hover:border-brand-accent/40'
                   }`}
                 >
-                  <span className="block text-lg font-bold text-white">{t(choice.labelKey)}</span>
+                  <span className="block text-lg font-bold text-brand-text">{t(choice.labelKey)}</span>
                   <span className="mt-1 block text-xs text-brand-text-dim">{t(choice.subtitleKey)}</span>
                 </button>
               );
@@ -366,15 +371,21 @@ const App: React.FC = () => {
       onToggleTheme={() => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'))}
       focusMode={focusMode}
       onToggleFocusMode={() => setFocusMode(prev => !prev)}
+      lockViewport={view === 'vault_practice' || view === 'vault_listen'}
     >
       {view === 'onboarding' && (
         <div className="min-h-full flex items-center justify-center py-8">
-          <div className="w-full max-w-2xl rounded-2xl border border-white/[0.07] bg-white/[0.035] p-8 space-y-6 shadow-2xl">
+          <div className="w-full max-w-2xl rounded-2xl glass-card p-8 space-y-6">
             <div className="text-center space-y-3">
-              <div className="mx-auto w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center font-black text-xl">
-                H
+              <div className="mx-auto w-12 h-12 rounded-2xl glass-well flex items-center justify-center text-brand-accent">
+                <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <line x1="12" y1="3" x2="12" y2="21" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                  <line x1="18.4" y1="5.6" x2="5.6" y2="18.4" />
+                </svg>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">{t('onboarding.createFirstVault')}</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-brand-text tracking-tight">{t('onboarding.createFirstVault')}</h1>
               <p className="text-brand-text-dim text-sm">{t('onboarding.subtitle')}</p>
             </div>
 
@@ -389,14 +400,14 @@ const App: React.FC = () => {
                   value={onboardingName}
                   onChange={(e) => setOnboardingName(e.target.value)}
                   placeholder={t('onboarding.vaultNamePlaceholder')}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
+                  className="w-full px-3.5 py-2.5 rounded-xl glass-input placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent focus:ring-2 focus:ring-brand-accent/20"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleCreateFirstVault}
                 disabled={onboardingBusy || onboardingImporting || !onboardingName.trim()}
-                className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="w-full px-6 py-3 bg-white text-black font-semibold rounded-xl hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
               >
                 {onboardingBusy ? t('onboarding.creating') : t('onboarding.createEmptyVault')}
               </button>
@@ -408,7 +419,7 @@ const App: React.FC = () => {
                   type="button"
                   onClick={handleImportFirstVault}
                   disabled={onboardingBusy || onboardingImporting}
-                  className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold rounded-full disabled:opacity-60 transition-colors"
+                  className="w-full flex items-center justify-center gap-2 px-6 py-3 glass-well hover:border-brand-accent/40 text-brand-text font-semibold rounded-xl disabled:opacity-60 transition-all"
                 >
                   <ArrowUpTrayIcon className="w-5 h-5" />
                   {onboardingImporting ? t('onboarding.importing') : t('onboarding.importVaultZip')}
@@ -423,12 +434,12 @@ const App: React.FC = () => {
       )}
 
       {view === 'vault_library' && (
-        <div className="space-y-6">
+        <div className="space-y-6 max-w-[1260px] mx-auto">
           <header>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">{t('nav.manageVaults')}</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-brand-text tracking-tight">{t('nav.manageVaults')}</h1>
             <p className="mt-1 text-sm text-brand-text-dim">{t('vaultLibrary.subtitle')}</p>
           </header>
-          <CatHeatmap key={heatmapKey} />
+          <CatHeatmap key={heatmapKey} weeks={52} />
           <VaultLibrary
             vaults={vaultLibraryVaults}
             vaultsDir={vaultsDir}

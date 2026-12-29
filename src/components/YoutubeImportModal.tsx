@@ -103,8 +103,8 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
   };
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-brand-elevated p-6 rounded-2xl shadow-2xl w-full max-w-lg border border-white/[0.08] max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-md flex items-center justify-center z-50 p-4">
+      <div className="glass-modal p-6 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-white">{t('youtubeImport.title')}</h2>
           <button
@@ -129,7 +129,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
               onChange={(e) => setUrl(e.target.value)}
               disabled={importing}
               placeholder={t('youtubeImport.urlPlaceholder')}
-              className="w-full px-3.5 py-2.5 bg-black/40 border border-white/[0.08] rounded-xl text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/30 disabled:opacity-60"
+              className="w-full px-3.5 py-2.5 glass-input rounded-xl text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent disabled:opacity-60"
             />
             {validationMessage && (
               <p className="text-sm text-brand-error mt-1">{validationMessage}</p>
@@ -165,7 +165,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
               value={langPref}
               onChange={(e) => setLangPref(e.target.value as 'auto' | 'en' | 'zh')}
               disabled={importing}
-              className="w-full px-3.5 py-2.5 bg-black/40 border border-white/[0.08] rounded-xl text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/30 disabled:opacity-60"
+              className="w-full px-3.5 py-2.5 glass-input rounded-xl text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent disabled:opacity-60"
             >
               <option value="auto">{t('youtubeImport.autoEnZh')}</option>
               <option value="en">{t('youtubeImport.english')}</option>
@@ -182,7 +182,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
               value={translateLang}
               onChange={(e) => setTranslateLang(e.target.value as TranslateLangPref)}
               disabled={importing}
-              className="w-full px-3.5 py-2.5 bg-black/40 border border-white/[0.08] rounded-xl text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/30 disabled:opacity-60"
+              className="w-full px-3.5 py-2.5 glass-input rounded-xl text-brand-text focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent disabled:opacity-60"
             >
               <option value="none">{t('youtubeImport.translatedNone')}</option>
               <option value="vi">{t('youtubeImport.translatedVi')}</option>

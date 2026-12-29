@@ -52,7 +52,6 @@ const GuidesView: React.FC<{ onGoToVaults?: () => void }> = ({ onGoToVaults }) =
     { labelKey: 'guides.shortcutEnterLabel', descKey: 'guides.shortcutEnterDesc' },
     { labelKey: 'guides.shortcutAltRLabel', descKey: 'guides.shortcutAltRDesc' },
     { labelKey: 'guides.shortcutAltArrowsLabel', descKey: 'guides.shortcutAltArrowsDesc' },
-    { labelKey: 'guides.shortcutAltSlashLabel', descKey: 'guides.shortcutAltSlashDesc' },
     { labelKey: 'guides.shortcutSpaceLabel', descKey: 'guides.shortcutSpaceDesc' },
     { labelKey: 'guides.shortcutArrowsLabel', descKey: 'guides.shortcutArrowsDesc' },
   ];

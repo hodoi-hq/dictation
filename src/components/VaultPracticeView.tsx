@@ -13,7 +13,6 @@ import {
   ChevronDownIcon,
   PlayIcon,
   EyeIcon,
-  EyeSlashIcon,
   PauseIcon,
   TrophyIcon,
   SpeakerWaveIcon,
@@ -98,14 +97,15 @@ const PracticeItemRow = React.memo<PracticeItemRowProps>(({
     onSelectItem(index);
   }, [index, onSelectItem]);
 
-  const displayText = item.translation || item.text;
+  const displayText = item.text;
   const isMasked = !isRevealed && !isCompleted;
+  const hasSecondary = Boolean(item.reading || item.translation);
 
   return (
     <div data-cue-index={index} className="relative">
       <button
         onClick={handleSelectClick}
-        className={`w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl transition-all duration-200 border ${
+        className={`group w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl transition-all duration-200 border ${
           isCurrent
             ? 'bg-white/[0.10] text-white border-white/15'
             : isCompleted
@@ -121,15 +121,31 @@ const PracticeItemRow = React.memo<PracticeItemRowProps>(({
         <span className="flex-1 min-w-0">
           <span className="block font-mono text-[11px] text-brand-text-dim">{formatCueTime(item.startTime)}</span>
           <span
-            className={`block truncate text-sm transition-all duration-200 ${
+            className={`block text-sm transition-all duration-200 ${
               isMasked
-                ? 'filter blur-sm text-transparent bg-linear-to-r from-brand-text-dim to-brand-text bg-clip-text select-none'
-                : isCurrent ? 'text-white' : 'text-brand-text'
+                ? 'truncate filter blur-sm text-transparent bg-linear-to-r from-brand-text-dim to-brand-text bg-clip-text select-none'
+                : `truncate group-hover:whitespace-normal group-hover:break-words ${isCurrent ? 'text-white' : 'text-brand-text'}`
             }`}
-            title={isMasked ? t('practice.clickEyeToReveal') : displayText}
+            title={isMasked ? t('practice.clickEyeToReveal') : undefined}
           >
             {displayText}
           </span>
+          {!isMasked && hasSecondary && (
+            <span className="grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-200 ease-out group-hover:grid-rows-[1fr] group-hover:opacity-100">
+              <span className="overflow-hidden block">
+                {item.reading && (
+                  <span className="block pt-1 text-[11px] font-mono text-brand-text-dim leading-snug">
+                    {item.reading}
+                  </span>
+                )}
+                {item.translation && (
+                  <span className="block pt-0.5 text-xs text-brand-accent/90 leading-snug">
+                    {item.translation}
+                  </span>
+                )}
+              </span>
+            </span>
+          )}
         </span>
         {isMasked && (
           <span
@@ -202,13 +218,11 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const [correctCount, setCorrectCount] = useState(() => initialAnsweredIndices.length);
   const [showAnswer, setShowAnswer] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
-  const [showHint, setShowHint] = useState(false);
   const [inputStatus, setInputStatus] = useState<'default' | 'correct' | 'incorrect'>('default');
   const [isChecking, setIsChecking] = useState(false);
   const [hintsUsed, setHintsUsed] = useState(() => (
     initialDraft ? Math.max(0, Math.floor(initialDraft.hints_used)) : 0
   ));
-  const [hintUsedItems, setHintUsedItems] = useState(new Set<number>());
   const [correctionViewedItems, setCorrectionViewedItems] = useState(new Set<number>());
   const [practiceItemRevealed, setPracticeItemRevealed] = useState(new Set<number>());
   const [showAudioSettings, setShowAudioSettings] = useState(false);
@@ -239,7 +253,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const currentItem = practiceSet.items[currentIndex];
   const isEnglishMode = practiceSet.language === 'english';
   const correctAnswer = currentItem?.text || '';
-  const hintText = currentItem?.translation || currentItem?.reading || '';
 
   const practiceStartTime = useRef<Date | null>(null);
   const practiceSessionStartTime = useRef<Date | null>(null);
@@ -819,7 +832,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     setDiff(null);
     setIsCorrect(false);
     setShowAnswer(false);
-    setShowHint(false);
     setInputStatus('default');
     playRequestRef.current += 1;
     if (mediaRef.current) mediaRef.current.pause();
@@ -853,7 +865,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     setYtError(null);
     setYtReady(false);
     setHintsUsed(0);
-    setHintUsedItems(new Set());
     setCorrectionViewedItems(new Set());
     setPracticeItemRevealed(new Set());
     resetQuestionState();
@@ -913,18 +924,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     });
   };
 
-  const handleShowHint = useCallback(() => {
-    if (!hintText) return;
-    if (!showHint && !hintUsedItems.has(currentIndex)) {
-      setHintsUsed(prev => prev + 1);
-      setHintUsedItems(prev => new Set(prev).add(currentIndex));
-    }
-    if (!showHint) {
-      setPracticeItemRevealed(prev => new Set(prev).add(currentIndex));
-    }
-    setShowHint(prev => !prev);
-  }, [hintText, showHint, hintUsedItems, currentIndex]);
-
   useEffect(() => {
     const handleKeyPress = (event: KeyboardEvent) => {
       if (isChecking) return;
@@ -933,7 +932,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           case 'r': event.preventDefault(); playCurrentSegment(); return;
           case 'arrowleft': event.preventDefault(); seekAudio(-1); return;
           case 'arrowright': event.preventDefault(); seekAudio(1); return;
-          case '/': event.preventDefault(); handleShowHint(); return;
         }
       }
       if (event.key === 'Enter' && !event.shiftKey) {
@@ -945,7 +943,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     };
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [isCorrect, showAnswer, handleCheckAnswer, handleNext, playCurrentSegment, seekAudio, isChecking, handleShowHint]);
+  }, [isCorrect, showAnswer, handleCheckAnswer, handleNext, playCurrentSegment, seekAudio, isChecking]);
 
   let textareaBorderClass = 'border-white/10 focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20';
   if (inputStatus === 'correct') textareaBorderClass = 'border-brand-success ring-2 ring-brand-success/30';
@@ -1036,9 +1034,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
   const isVideoActive = mediaMode === 'video' && Boolean(videoId);
   const feedbackSurfaceClass = !diff
-    ? showHint && hintText
-      ? 'bg-amber-500/10 border-amber-500/30'
-      : 'bg-black/25 border-white/[0.06]'
+    ? 'bg-black/25 border-white/[0.06]'
     : isCorrect
     ? 'bg-emerald-950/35 border-emerald-500/30'
     : !showAnswer
@@ -1334,19 +1330,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               <p className="text-sm text-brand-text-dim">
                 {isEnglishMode ? t('practice.listenAndTypeEn') : t('practice.listenAndTypeZh')}
               </p>
-              {hintText && (
-                <button
-                  onClick={handleShowHint}
-                  className="flex items-center gap-2 text-xs text-brand-text-dim hover:text-white transition-colors"
-                  title={t('practice.toggleHintShortcut')}
-                >
-                  {showHint ? <EyeSlashIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
-                  <span>
-                    {showHint ? t('practice.hide') : t('practice.showHint')} {currentItem.translation ? (isEnglishMode ? t('practice.translation') : t('practice.vietnamese')) : t('practice.hint')}
-                  </span>
-                  {hintsUsed > 0 && <span className="text-xs bg-amber-500/20 text-brand-warning px-2 py-0.5 rounded-full">{hintsUsed}</span>}
-                </button>
-              )}
             </div>
 
             <textarea
@@ -1359,32 +1342,29 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               className={`w-full bg-black/50 border rounded-xl px-3.5 py-2.5 text-base sm:text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-none transition-all duration-200 ${textareaBorderClass} disabled:opacity-60 disabled:cursor-not-allowed`}
             />
 
-            <div className={`h-[88px] rounded-xl border px-4 py-2.5 flex flex-col justify-center overflow-y-auto transition-colors duration-200 ${feedbackSurfaceClass}`}>
+            <div className={`h-[104px] rounded-xl border px-4 py-2.5 flex flex-col justify-center overflow-y-auto transition-colors duration-200 ${feedbackSurfaceClass}`}>
               {!diff ? (
-                showHint && hintText ? (
-                  <div className="space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-brand-warning">{t('practice.hint')}</div>
-                    <div className="text-base sm:text-lg font-semibold text-white">{hintText}</div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-brand-text-dim font-mono">
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Enter</kbd> {t('practice.shortcutCheck')}</span>
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> {t('practice.shortcutReplay')}</span>
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> {t('practice.shortcutSeek')}</span>
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+/</kbd> {t('practice.shortcutHint')}</span>
-                  </div>
-                )
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-brand-text-dim font-mono">
+                  <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Enter</kbd> {t('practice.shortcutCheck')}</span>
+                  <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> {t('practice.shortcutReplay')}</span>
+                  <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> {t('practice.shortcutSeek')}</span>
+                </div>
               ) : isCorrect ? (
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold uppercase tracking-wider text-brand-success">✓ {t('practice.correct')}</span>
-                    {!isEnglishMode && (currentItem.reading || currentItem.translation) && (
+                    {!isEnglishMode && currentItem.reading && (
                       <span className="text-xs text-brand-text-dim font-mono truncate">
-                        {[currentItem.reading, currentItem.translation].filter(Boolean).join(' · ')}
+                        {currentItem.reading}
                       </span>
                     )}
                   </div>
                   <div className="text-base sm:text-lg font-semibold text-white leading-snug">{currentItem.text}</div>
+                  {currentItem.translation && (
+                    <div className="pt-0.5 border-t border-white/[0.08] text-xs sm:text-sm text-brand-accent/90 leading-snug">
+                      {currentItem.translation}
+                    </div>
+                  )}
                 </div>
               ) : !showAnswer ? (
                 <div className="flex items-center justify-between gap-3">
@@ -1410,8 +1390,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     </button>
                   </div>
                   <DiffDisplay diff={diff} compact />
-                  {!isEnglishMode && (currentItem.reading || currentItem.translation) && (
-                    <div className="text-xs text-brand-text-dim font-mono">
+                  {(currentItem.reading || currentItem.translation) && (
+                    <div className="text-xs text-brand-accent/90 leading-snug">
                       {[currentItem.reading, currentItem.translation].filter(Boolean).join(' · ')}
                     </div>
                   )}

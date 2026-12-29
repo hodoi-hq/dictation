@@ -129,7 +129,7 @@ const AccountView: React.FC<AccountViewProps> = ({
 
       {session ? (
         <div className="space-y-5">
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-6 sm:p-7 flex flex-wrap items-center gap-4">
+          <section className="rounded-2xl glass-card p-6 sm:p-7 flex flex-wrap items-center gap-4">
             <div className="w-14 h-14 rounded-full bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-xl font-bold text-white shrink-0">
               {session.displayName.slice(0, 1).toUpperCase()}
             </div>
@@ -153,7 +153,7 @@ const AccountView: React.FC<AccountViewProps> = ({
           </section>
 
           {session.mode === 'connect' && (
-            <section className="rounded-2xl border border-white/[0.07] bg-white/[0.035] p-6 flex flex-wrap items-center justify-between gap-4">
+            <section className="rounded-2xl glass-card p-6 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-sm font-semibold text-white">{t('account.syncTitle')}</h2>
                 <p className="mt-1 text-sm text-brand-text-dim">
@@ -175,7 +175,7 @@ const AccountView: React.FC<AccountViewProps> = ({
             </section>
           )}
 
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-6 sm:p-7 space-y-4">
+          <section className="rounded-2xl glass-card p-6 sm:p-7 space-y-4">
             <h2 className="text-lg font-bold text-white">{t('account.privacyTitle')}</h2>
             <PrivacyNotice />
           </section>
@@ -193,22 +193,22 @@ const AccountView: React.FC<AccountViewProps> = ({
         </div>
       ) : (
         <div className="space-y-5">
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-6 sm:p-7">
+          <section className="rounded-2xl glass-card p-6 sm:p-7">
             <p className="text-base leading-relaxed text-brand-text">{t('account.guestIntro')}</p>
           </section>
 
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-6 sm:p-7 space-y-4">
+          <section className="rounded-2xl glass-card p-6 sm:p-7 space-y-4">
             <h2 className="text-lg font-bold text-white">{t('account.privacyTitle')}</h2>
             <PrivacyNotice />
           </section>
 
-          <section className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-6 space-y-4">
+          <section className="rounded-2xl glass-card p-6 space-y-4">
             <label className="flex items-start gap-3 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={consented}
                 onChange={(e) => setConsented(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-sky-400"
+                className="mt-1 h-4 w-4 accent-brand-accent"
               />
               <span className="text-sm text-brand-text">{t('account.consentLabel')}</span>
             </label>

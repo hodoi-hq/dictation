@@ -218,7 +218,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
           <button
             type="button"
             onClick={openCreateModal}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black font-semibold hover:opacity-90 transition-all"
           >
             <PlusIcon className="w-5 h-5" />
             {t('vaultLibrary.createEmptyVault')}
@@ -227,7 +227,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
             type="button"
             onClick={handleImportVault}
             disabled={importing}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold disabled:opacity-60 transition-colors"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-card glass-card-hover text-brand-text font-semibold disabled:opacity-60"
           >
             <ArrowUpTrayIcon className="w-5 h-5" />
             {importing ? t('vaultLibrary.importing') : t('vaultLibrary.importVaultZip')}
@@ -241,7 +241,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                   setError(err instanceof Error ? err.message : t('vaultLibrary.openFolderFailed'));
                 });
               }}
-              className="flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.07] text-sm text-brand-text-dim hover:text-white transition-colors"
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-card glass-card-hover text-sm font-medium text-brand-text-dim hover:text-brand-text"
             >
               <FolderOpenIcon className="w-4 h-4" />
               {t('vaultLibrary.openDataFolder')}
@@ -251,7 +251,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
 
         {vaults.length > 0 && (
           <>
-            <h3 className="text-base font-semibold text-white">{t('nav.yourVaults')}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-text-dim">{t('nav.yourVaults')}</h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {vaults.map((vault) => {
@@ -265,54 +265,52 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                 return (
                   <div
                     key={vault.folder_path}
-                    className={`rounded-2xl p-4 border transition-colors flex flex-col ${
-                      isActive
-                        ? 'border-brand-accent/40 bg-white/[0.07]'
-                        : 'border-white/[0.06] bg-white/[0.035] hover:bg-white/[0.055] hover:border-white/[0.12]'
+                    className={`rounded-2xl p-4 sm:p-5 glass-card glass-card-hover flex flex-col ${
+                      isActive ? 'ring-1 ring-brand-accent/45' : ''
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3 mb-4">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 bg-emerald-500/15 border border-emerald-400/20 rounded-xl flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 bg-emerald-500/12 border border-emerald-500/25 rounded-xl flex items-center justify-center shrink-0">
                           <FolderOpenIcon className="w-5 h-5 text-brand-success" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <h4 className="text-sm font-semibold text-white truncate">{vault.display_name}</h4>
+                            <h4 className="text-sm font-semibold text-brand-text truncate">{vault.display_name}</h4>
                             {isActive && (
-                              <span className="shrink-0 rounded-full bg-brand-success/15 border border-brand-success/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand-success">
+                              <span className="shrink-0 rounded-full bg-brand-success/12 border border-brand-success/25 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand-success">
                                 {t('vaultLibrary.active')}
                               </span>
                             )}
                           </div>
-                          <p className="text-brand-text-dim text-[11px] truncate font-mono" title={vault.folder_path}>
+                          <p className="text-brand-text-dim text-[11px] truncate font-mono mt-0.5" title={vault.folder_path}>
                             {vault.folder_path}
                           </p>
                         </div>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 mb-3">
-                      <div className="text-center p-2.5 bg-black/30 rounded-xl border border-white/[0.05]">
-                        <div className="text-lg font-bold text-brand-accent tabular-nums">{total}</div>
-                        <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultLibrary.totalItems')}</div>
+                    <div className="grid grid-cols-2 gap-2.5 mb-3">
+                      <div className="text-center p-2.5 glass-well rounded-xl">
+                        <div className="font-dot text-2xl text-brand-text tabular-nums">{total}</div>
+                        <div className="text-[10px] uppercase tracking-wider text-brand-text-dim mt-0.5">{t('vaultLibrary.totalItems')}</div>
                       </div>
-                      <div className="text-center p-2.5 bg-black/30 rounded-xl border border-white/[0.05]">
-                        <div className="text-lg font-bold text-brand-success tabular-nums">{completed}</div>
-                        <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('common.completed')}</div>
+                      <div className="text-center p-2.5 glass-well rounded-xl">
+                        <div className="font-dot text-2xl text-brand-success tabular-nums">{completed}</div>
+                        <div className="text-[10px] uppercase tracking-wider text-brand-text-dim mt-0.5">{t('common.completed')}</div>
                       </div>
                     </div>
 
                     <div className="mb-3">
-                      <div className="w-full bg-white/[0.06] rounded-full h-1.5 overflow-hidden">
+                      <div className="w-full hm-empty rounded-full h-1.5 overflow-hidden">
                         <div
                           className="bg-brand-success h-full rounded-full transition-all duration-500 ease-out"
                           style={{ width: `${completionRate}%` }}
                         />
                       </div>
-                      <div className="flex justify-between text-[11px] text-brand-text-dim mt-1">
+                      <div className="flex justify-between text-[11px] text-brand-text-dim mt-1.5">
                         <span>{t('vaultLibrary.percentComplete', { percent: completionRate.toFixed(0) })}</span>
-                        <span className="tabular-nums">{completed}/{total}</span>
+                        <span className="font-mono tabular-nums">{completed}/{total}</span>
                       </div>
                     </div>
 
@@ -321,12 +319,12 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                       <span>{t('vaultLibrary.lastUsed', { when: formatLastUsed(vault.updated_at) })}</span>
                     </div>
 
-                    <div className="flex items-center gap-2 mt-auto">
+                    <div className="flex items-center gap-1.5 mt-auto">
                       <button
                         type="button"
                         onClick={() => handleVaultClick(vault)}
                         disabled={isLoading}
-                        className="flex-1 px-3 py-2 rounded-full bg-white text-black text-sm font-semibold hover:bg-neutral-200 disabled:opacity-60 transition-colors"
+                        className="flex-1 px-3 py-2 rounded-xl bg-white text-black text-xs sm:text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition-all"
                       >
                         {isLoading ? t('vaultLibrary.opening') : t('vaultLibrary.openVault')}
                       </button>
@@ -334,7 +332,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenVaultFolder(vault.folder_path)}
-                          className="p-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white transition-colors shrink-0"
+                          className="w-8 h-8 rounded-xl glass-well flex items-center justify-center text-brand-text-dim hover:text-brand-text transition-colors shrink-0"
                           title={t('settings.openFolder')}
                           aria-label={t('settings.openFolder')}
                         >
@@ -345,10 +343,10 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                         type="button"
                         onClick={() => handleExportVault(vault)}
                         disabled={isExporting}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm font-semibold text-white disabled:opacity-60 transition-colors"
+                        className="flex items-center gap-1 px-2.5 py-2 rounded-xl glass-well text-xs font-semibold text-brand-text hover:border-brand-accent/40 disabled:opacity-60 transition-colors"
                         title={t('vaultLibrary.export')}
                       >
-                        <ArrowDownTrayIcon className="w-4 h-4" />
+                        <ArrowDownTrayIcon className="w-3.5 h-3.5" />
                         {isExporting ? t('vaultLibrary.exporting') : t('vaultLibrary.export')}
                       </button>
                       <button
@@ -357,10 +355,11 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                           setDeleteError(null);
                           setVaultToDelete(vault);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-rose-500/25 bg-rose-500/10 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors"
+                        className="btn-trash-glass shrink-0"
+                        title={t('common.delete')}
+                        aria-label={t('common.delete')}
                       >
                         <TrashIcon className="w-4 h-4" />
-                        {t('common.delete')}
                       </button>
                     </div>
                   </div>
@@ -371,7 +370,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
         )}
 
         {vaults.length === 0 && (
-          <div className="text-center py-10 text-brand-text-dim rounded-2xl border border-white/[0.07] bg-white/[0.03]">
+          <div className="text-center py-10 text-brand-text-dim rounded-2xl glass-card">
             <FolderOpenIcon className="w-12 h-12 mx-auto mb-3 opacity-40" />
             <h3 className="text-base font-semibold text-white mb-1">{t('nav.noVaultsYet')}</h3>
             <p className="text-sm max-w-lg mx-auto">
@@ -383,12 +382,12 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
 
       {createModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label={t('vaultLibrary.createEmptyVault')}
         >
-          <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-4">
             <h3 className="text-lg font-semibold text-white">{t('vaultLibrary.createEmptyVault')}</h3>
             <div className="space-y-1.5">
               <label htmlFor="vault-modal-name" className="block text-sm font-medium text-brand-text">
@@ -400,7 +399,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
                 placeholder={t('onboarding.vaultNamePlaceholder')}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
+                className="w-full px-3.5 py-2.5 rounded-xl glass-input placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent focus:ring-2 focus:ring-brand-accent/20"
               />
             </div>
             {createError && (
@@ -430,7 +429,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
 
       {vaultToDelete && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => {
             if (!deleting) {
               setVaultToDelete(null);
@@ -442,7 +441,7 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
           aria-label={t('vaultLibrary.deleteConfirmTitle')}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-lg font-semibold text-white">{t('vaultLibrary.deleteConfirmTitle')}</h3>

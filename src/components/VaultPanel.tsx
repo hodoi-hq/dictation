@@ -339,8 +339,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="sticky top-0 z-20 -mt-6 -mx-5 sm:-mx-7 lg:-mx-9 mb-6 border-b border-white/[0.06] bg-[#08080A]/80 backdrop-blur-xl px-5 sm:px-7 lg:px-9 py-4">
+    <div className="space-y-5 max-w-[1260px] mx-auto">
+      <div className="sticky top-0 z-20 -mt-6 -mx-5 sm:-mx-7 lg:-mx-8 mb-6 border-b glass-sidebar px-5 sm:px-7 lg:px-8 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {editingDisplayName ? (
@@ -349,7 +349,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="text-base font-semibold text-white bg-white/[0.04] border border-white/[0.12] rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-accent/40"
+                  className="text-base font-semibold text-brand-text glass-input rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-accent/35"
                   autoFocus
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleSaveDisplayName();
@@ -358,29 +358,29 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 />
                 <button
                   onClick={handleSaveDisplayName}
-                  className="px-3 py-1.5 bg-white text-black font-semibold rounded-full text-xs"
+                  className="px-3 py-1.5 bg-white text-black font-semibold rounded-xl text-xs"
                 >
                   {t('common.save')}
                 </button>
                 <button
                   onClick={handleCancelEdit}
-                  className="px-3 py-1.5 bg-white/[0.06] border border-white/[0.08] rounded-full text-xs text-white"
+                  className="px-3 py-1.5 glass-well rounded-xl text-xs text-brand-text"
                 >
                   {t('common.cancel')}
                 </button>
               </div>
             ) : (
               <>
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">{metadata.folder_display_name}</h1>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-brand-text truncate">{metadata.folder_display_name}</h1>
                 <button
                   onClick={() => setEditingDisplayName(true)}
-                  className="p-1.5 hover:bg-white/[0.06] rounded-full transition-colors shrink-0"
+                  className="w-8 h-8 rounded-xl glass-well flex items-center justify-center text-brand-text-dim hover:text-brand-text transition-colors shrink-0"
                   title={t('vaultPanel.editVaultName')}
                 >
-                  <PencilIcon className="w-4 h-4 text-brand-text-dim hover:text-white" />
+                  <PencilIcon className="w-4 h-4" />
                 </button>
                 <span
-                  className="hidden md:inline-flex max-w-[320px] truncate rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-[11px] text-brand-text-dim font-mono"
+                  className="hidden md:inline-flex max-w-[320px] truncate rounded-full glass-well px-3 py-1 text-[11px] text-brand-text-dim font-mono"
                   title={metadata.folder_path}
                 >
                   {metadata.folder_path}
@@ -397,7 +397,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               }}
               disabled={!canImportFromYouTube}
               title={canImportFromYouTube ? undefined : t('vaultPanel.youtubeDesktopOnly')}
-              className="flex items-center gap-1.5 px-4 py-2 bg-white text-black text-sm font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-white text-black text-xs sm:text-sm font-semibold rounded-xl hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               <PlusIcon className="w-4 h-4" />
               {t('vaultPanel.importYoutube')}
@@ -405,7 +405,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <button
               onClick={handleRescan}
               disabled={rescanLoading}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-card font-medium text-xs sm:text-sm text-brand-text hover:border-brand-accent/40 disabled:opacity-60 transition-all"
             >
               {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
               {rescanLoading ? t('vaultPanel.rescanning') : t('vaultPanel.rescan')}
@@ -414,7 +414,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               <>
                 <button
                   onClick={handleOpenVaultFolder}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white transition-colors"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-card font-medium text-xs sm:text-sm text-brand-text hover:border-brand-accent/40 transition-all"
                   title={metadata.folder_path}
                 >
                   <FolderOpenIcon className="w-4 h-4" />
@@ -423,7 +423,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 <button
                   onClick={handleExportVault}
                   disabled={exporting}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-card font-medium text-xs sm:text-sm text-brand-text hover:border-brand-accent/40 disabled:opacity-60 transition-all"
                 >
                   <ArrowDownTrayIcon className="w-4 h-4" />
                   {exporting ? t('vaultPanel.exporting') : t('vaultPanel.export')}
@@ -432,7 +432,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             )}
             <button
               onClick={openMotivationalEditor}
-              className="relative flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
+              className="relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-card text-xs sm:text-sm text-brand-text-dim hover:text-brand-text transition-all"
               title={metadata.motivational_youtube_url ? metadata.motivational_youtube_url : t('vaultPanel.motivationalVideo')}
             >
               <VideoCameraIcon className="w-4 h-4" />
@@ -443,7 +443,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             </button>
             <button
               onClick={onBackToVaultSelector}
-              className="lg:hidden px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
+              className="lg:hidden px-3.5 py-2 rounded-xl glass-card text-xs text-brand-text-dim hover:text-brand-text transition-all"
             >
               {t('vaultPanel.allVaults')}
             </button>
@@ -480,28 +480,28 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         )}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-6">
-        <section className="xl:col-span-5 rounded-2xl bg-white/[0.035] border border-white/[0.07] p-5 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-3">
-            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.total')}</div>
-              <div className="text-2xl font-bold text-white tabular-nums">{stats.total}</div>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-6 items-stretch">
+        <section className="xl:col-span-5 rounded-2xl glass-card p-5 flex flex-col justify-between gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5">
+            <div className="rounded-xl glass-well p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.total')}</div>
+              <div className="font-dot text-2xl text-brand-text mt-1 tabular-nums">{stats.total}</div>
             </div>
-            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.completed')}</div>
-              <div className="text-2xl font-bold text-brand-success tabular-nums">{stats.completed}</div>
+            <div className="rounded-xl glass-well p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.completed')}</div>
+              <div className="font-dot text-2xl text-brand-success mt-1 tabular-nums">{stats.completed}</div>
             </div>
-            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.pending')}</div>
-              <div className="text-2xl font-bold text-brand-warning tabular-nums">{stats.pending}</div>
+            <div className="rounded-xl glass-well p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.pending')}</div>
+              <div className="font-dot text-2xl text-brand-warning mt-1 tabular-nums">{stats.pending}</div>
             </div>
-            <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.progress')}</div>
-              <div className="text-2xl font-bold text-brand-accent tabular-nums">{completionRate.toFixed(1)}%</div>
+            <div className="rounded-xl glass-well p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.progress')}</div>
+              <div className="font-dot text-2xl text-brand-accent mt-1 tabular-nums">{completionRate.toFixed(1)}%</div>
             </div>
           </div>
           <div>
-            <div className="w-full bg-white/[0.06] rounded-full h-2 overflow-hidden">
+            <div className="w-full hm-empty rounded-full h-1.5 overflow-hidden">
               <div
                 className="bg-brand-success h-full rounded-full transition-all duration-500 ease-out"
                 style={{ width: `${completionRate}%` }}
@@ -521,12 +521,12 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         </section>
 
         <section className="xl:col-span-7 min-w-0">
-          <CatHeatmap />
+          <CatHeatmap weeks={26} />
         </section>
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-        <div className="flex gap-1.5 p-1 rounded-full bg-white/[0.04] border border-white/[0.07] w-fit">
+        <div className="flex gap-1 p-1 rounded-xl glass-well w-fit">
           {[
             { key: 'all', label: t('common.all'), count: stats.total },
             { key: 'pending', label: t('common.pending'), count: stats.pending },
@@ -535,10 +535,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <button
               key={tab.key}
               onClick={() => setFilter(tab.key as any)}
-              className={`px-4 py-1.5 rounded-full font-semibold text-xs transition-colors ${
+              className={`px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all ${
                 filter === tab.key
-                  ? 'bg-white text-black font-semibold'
-                  : 'text-brand-text-dim hover:text-white'
+                  ? 'glass-pill text-brand-text'
+                  : 'text-brand-text-dim hover:text-brand-text'
               }`}
             >
               {tab.label} ({tab.count})
@@ -551,7 +551,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={t('vaultPanel.searchItems')}
           aria-label={t('vaultPanel.searchItems')}
-          className="w-full sm:w-72 px-4 py-2 rounded-full bg-white/[0.05] border border-white/[0.08] text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/30"
+          className="w-full sm:w-72 px-4 py-2 rounded-xl glass-card text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent"
         />
       </div>
 
@@ -622,10 +622,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             return (
               <div
                 key={item.id}
-                className={`group rounded-2xl p-3.5 transition-all duration-200 flex flex-col ${
-                  highlightedItemId === item.id
-                    ? 'border-brand-accent/60 ring-2 ring-brand-accent/20 bg-white/[0.06] border'
-                    : 'bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.06] hover:border-white/[0.12]'
+                className={`group rounded-2xl p-3 glass-card glass-card-hover flex flex-col ${
+                  highlightedItemId === item.id ? 'ring-2 ring-brand-accent/40' : ''
                 }`}
               >
                 {item.youtube_video_id ? (
@@ -741,11 +739,24 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                     </div>
                   )}
 
-                  <div className="mt-auto flex items-center gap-2 pt-1">
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteError(null);
+                        setDeletingItem(item);
+                      }}
+                      className="btn-trash-glass"
+                      aria-label={t('vaultPanel.deleteItem')}
+                      title={t('vaultPanel.deleteItem')}
+                    >
+                      <TrashIcon className="w-4 h-4" />
+                    </button>
                     <button
                       onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
-                      className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-well text-xs font-semibold text-brand-text hover:border-brand-accent/40 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                     >
                       {loadingItem === item.id ? (
                         <>
@@ -759,19 +770,6 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                         </>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteError(null);
-                        setDeletingItem(item);
-                      }}
-                      className="p-1.5 rounded-full text-brand-text-dim hover:text-brand-error hover:bg-rose-500/10 transition-colors"
-                      aria-label={t('vaultPanel.deleteItem')}
-                      title={t('vaultPanel.deleteItem')}
-                    >
-                      <TrashIcon className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
               </div>
@@ -782,7 +780,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
       {modePickerItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => {
             if (!loadingItem) {
               setModePickerItem(null);
@@ -791,7 +789,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           }}
         >
           <div
-            className="max-w-lg w-full rounded-2xl border border-white/[0.08] bg-brand-elevated p-5 shadow-2xl space-y-4"
+            className="max-w-lg w-full rounded-2xl glass-modal p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -909,7 +907,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
       {deletingItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => {
             if (!deleting) {
               setDeletingItem(null);
@@ -921,7 +919,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           aria-label={t('vaultPanel.deleteItemTitle')}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h4 className="text-base font-semibold text-white">{t('vaultPanel.deleteItemTitle')}</h4>
@@ -970,11 +968,11 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
       {showMotivationalEditor && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-4"
           onClick={closeYouTubeEditor}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h4 className="text-base font-semibold text-white">{t('vaultPanel.motivationalVideoModalTitle')}</h4>

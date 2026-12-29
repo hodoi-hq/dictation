@@ -246,9 +246,9 @@ const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const cardClass = 'rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5';
+  const cardClass = 'rounded-2xl glass-card p-5';
   const fieldClass =
-    'rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2.5 text-sm text-white outline-none transition-colors placeholder-brand-text-dim focus:border-brand-accent disabled:opacity-60';
+    'rounded-xl glass-input px-3 py-2.5 text-sm text-brand-text outline-none transition-colors placeholder-brand-text-dim focus:border-brand-accent disabled:opacity-60';
   const aiStatus =
     aiConfig?.enabled && aiConfig.verified
       ? {
@@ -266,10 +266,10 @@ const SettingsView: React.FC<SettingsViewProps> = ({
           };
 
   const selectableClass = (active: boolean) =>
-    `relative flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
+    `relative flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-all ${
       active
-        ? 'border-brand-accent/70 bg-brand-accent/10'
-        : 'border-white/[0.08] bg-white/[0.03] hover:border-white/[0.16] hover:bg-white/[0.06]'
+        ? 'glass-pill border-brand-accent/70 ring-2 ring-brand-accent/15'
+        : 'glass-well hover:border-brand-accent/35'
     }`;
 
   return (
@@ -656,12 +656,11 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               )}
 
-              <div className="space-y-1.5 text-xs leading-relaxed text-brand-text-dim">
-                <p>{t('settings.aiPrivacyNote')}</p>
-                {aiProvider === 'kilo' && (
-                  <p className="text-amber-300/90">{t('settings.aiKiloNote')}</p>
-                )}
-              </div>
+              {aiProvider === 'kilo' && (
+                <div className="text-xs leading-relaxed text-amber-300/90">
+                  <p>{t('settings.aiKiloNote')}</p>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -669,12 +668,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({
 
       {pendingDir && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-label={t('settings.storageChangeTitle')}
         >
-          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 shadow-2xl">
+          <div className="w-full max-w-lg space-y-4 rounded-2xl glass-modal p-6">
             <h3 className="text-lg font-semibold text-white">{t('settings.storageChangeTitle')}</h3>
             <div className="space-y-3 text-xs">
               <div>

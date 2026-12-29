@@ -37,8 +37,26 @@ interface AppShellProps {
   onToggleTheme: () => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
+  lockViewport?: boolean;
   children: React.ReactNode;
 }
+
+const BrandMark = () => (
+  <svg
+    className="w-5 h-5 text-brand-accent shrink-0"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <line x1="12" y1="3" x2="12" y2="21" />
+    <line x1="3" y1="12" x2="21" y2="12" />
+    <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+    <line x1="18.4" y1="5.6" x2="5.6" y2="18.4" />
+  </svg>
+);
 
 const AppShell: React.FC<AppShellProps> = ({
   session,
@@ -55,6 +73,7 @@ const AppShell: React.FC<AppShellProps> = ({
   onToggleTheme,
   focusMode,
   onToggleFocusMode,
+  lockViewport = false,
   children,
 }) => {
   const { t } = useI18n();
@@ -64,7 +83,7 @@ const AppShell: React.FC<AppShellProps> = ({
     <button
       type="button"
       onClick={onToggleTheme}
-      className="p-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
+      className="w-8 h-8 rounded-full glass-well flex items-center justify-center text-brand-text-dim hover:text-brand-text hover:scale-105 transition-all shrink-0"
       title={theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark')}
       aria-label={theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark')}
     >
@@ -97,41 +116,37 @@ const AppShell: React.FC<AppShellProps> = ({
       : 'hidden lg:flex';
 
   const navItemClass = (active: boolean) =>
-    `w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm transition-colors ${
+    `w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13.5px] transition-all border ${
       active
-        ? 'bg-white/[0.10] text-white font-semibold'
-        : 'text-brand-text-dim hover:text-white hover:bg-white/[0.06]'
+        ? 'glass-pill text-brand-text font-semibold'
+        : 'border-transparent text-brand-text-dim hover:text-brand-text hover:bg-white/[0.06]'
     }`;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-brand-primary text-brand-text">
+    <div className="h-screen w-screen overflow-hidden flex bg-brand-primary text-brand-text studio-backdrop">
       {mobileOpen && !focusMode && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs lg:hidden"
           onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      <aside className={`${asideClass} w-64 shrink-0 flex-col bg-[#050507] border-r border-white/[0.06] lg:static`}>
-        <div className="flex items-center justify-between gap-2 px-4 py-5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-2xl bg-white text-black flex items-center justify-center font-black text-sm shrink-0">
-              H
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-base font-bold text-white tracking-tight">HODOI</span>
-              <span className="rounded-full bg-white/[0.06] border border-white/[0.08] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-brand-text-dim">
-                Dictation
-              </span>
-            </div>
+      <aside className={`${asideClass} w-64 shrink-0 flex-col glass-sidebar border-r lg:static`}>
+        <div className="flex items-center justify-between gap-2 px-4 pt-5 pb-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <BrandMark />
+            <span className="text-[15px] font-bold text-brand-text tracking-tight">HODOI</span>
+            <span className="rounded-full glass-well px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-brand-text-dim">
+              Dictation
+            </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {ThemeToggleButton}
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="lg:hidden p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
+              className="lg:hidden p-1.5 rounded-full text-brand-text-dim hover:text-brand-text hover:bg-white/[0.06]"
               aria-label={t('nav.closeNavigation')}
             >
               <XMarkIcon className="w-4 h-4" />
@@ -186,13 +201,13 @@ const AppShell: React.FC<AppShellProps> = ({
               {t('nav.account')}
               <span className="ml-auto flex items-center">
                 {pendingCount > 0 ? (
-                  <span className="min-w-[1.25rem] rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-center text-[10px] font-semibold text-brand-accent tabular-nums">
+                  <span className="min-w-[1.25rem] rounded-full bg-brand-accent/15 px-1.5 py-0.5 text-center text-[10px] font-semibold text-brand-accent tabular-nums">
                     {pendingCount}
                   </span>
                 ) : session ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-success" aria-label={t('nav.connected')} />
+                  <span className="w-2 h-2 rounded-full bg-brand-success" aria-label={t('nav.connected')} />
                 ) : (
-                  <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-brand-text-dim">
+                  <span className="rounded-full glass-well px-2 py-0.5 text-[10px] font-medium text-brand-text-dim">
                     {t('nav.guest')}
                   </span>
                 )}
@@ -201,19 +216,19 @@ const AppShell: React.FC<AppShellProps> = ({
           </div>
 
           <div className="border-t border-white/[0.06] pt-4">
-            <div className="flex items-center justify-between px-2 mb-2">
-              <h2 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-text-dim">
+            <div className="flex items-center justify-between px-2.5 mb-2">
+              <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-brand-text-dim">
                 {t('nav.yourVaults')}
               </h2>
-              <span className="text-[10px] text-brand-text-dim tabular-nums">{vaults.length}</span>
+              <span className="text-[11px] font-mono text-brand-text-dim tabular-nums">{vaults.length}</span>
             </div>
             <div className="space-y-1">
               {vaults.length === 0 && (
-                <p className="px-2 py-2 text-xs text-brand-text-dim">{t('nav.noVaultsYet')}</p>
+                <p className="px-2.5 py-2 text-xs text-brand-text-dim">{t('nav.noVaultsYet')}</p>
               )}
               {vaults.map((vault) => {
                 const counts = getCounts(vault);
-                const isActive = activeMetadata?.folder_path === vault.folderPath;
+                const isActive = activeView === 'vault_panel' && activeMetadata?.folder_path === vault.folderPath;
                 return (
                   <button
                     key={vault.folderPath}
@@ -223,24 +238,26 @@ const AppShell: React.FC<AppShellProps> = ({
                       setMobileOpen(false);
                     }}
                     title={vault.folderPath}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-sm transition-colors border ${
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-sm transition-all border ${
                       isActive
-                        ? 'bg-white/[0.08] border-white/[0.08] text-white'
-                        : 'border-transparent text-brand-text-dim hover:text-white hover:bg-white/[0.05]'
+                        ? 'glass-pill text-brand-text font-semibold'
+                        : 'border-transparent text-brand-text-dim hover:text-brand-text hover:bg-white/[0.06]'
                     }`}
                   >
                     <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        isActive ? 'bg-white/[0.08] text-white' : 'bg-white/[0.04] text-brand-text-dim'
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        isActive ? 'bg-brand-accent/15 text-brand-accent' : 'glass-well text-brand-text-dim'
                       }`}
                     >
                       <FolderOpenIcon className="w-3.5 h-3.5" />
                     </span>
                     <span className="flex-1 min-w-0 flex items-center gap-1.5">
-                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-brand-success shrink-0" />}
+                      {activeMetadata?.folder_path === vault.folderPath && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-brand-success shrink-0" />
+                      )}
                       <span className="truncate text-[13px]">{vault.displayName}</span>
                     </span>
-                    <span className="shrink-0 text-[10px] font-mono text-brand-text-dim tabular-nums">
+                    <span className="shrink-0 text-[11px] font-mono text-brand-text-dim tabular-nums">
                       {counts.completed}/{counts.total}
                     </span>
                   </button>
@@ -257,17 +274,17 @@ const AppShell: React.FC<AppShellProps> = ({
               onAccount();
               setMobileOpen(false);
             }}
-            className="w-full flex items-center gap-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.06] px-3 py-2.5 text-left transition-colors"
+            className="w-full flex items-center gap-2.5 rounded-xl glass-card glass-card-hover px-3 py-2.5 text-left"
           >
-            <span className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.08] flex items-center justify-center shrink-0 text-white">
+            <span className="w-8 h-8 rounded-full glass-well flex items-center justify-center shrink-0 text-brand-text">
               {session ? (
                 <span className="text-xs font-bold">{session.displayName.slice(0, 1).toUpperCase()}</span>
               ) : (
-                <UserCircleIcon className="w-4 h-4" />
+                <UserCircleIcon className="w-4 h-4 text-brand-text-dim" />
               )}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-white">
+              <span className="block truncate text-[13px] font-semibold text-brand-text">
                 {session ? session.displayName : t('nav.localGuest')}
               </span>
               <span className="block truncate text-[11px] text-brand-text-dim">
@@ -283,27 +300,28 @@ const AppShell: React.FC<AppShellProps> = ({
       </aside>
 
       <div className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
-        <div className="lg:hidden flex items-center gap-2 px-4 py-3 border-b border-white/[0.06] bg-[#050507] shrink-0">
+        <div className="lg:hidden flex items-center gap-2 px-4 py-3 border-b glass-sidebar shrink-0">
           {!focusMode && (
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
+              className="p-1.5 rounded-full text-brand-text-dim hover:text-brand-text hover:bg-white/[0.06]"
               aria-label={t('nav.openNavigation')}
             >
               <Bars3Icon className="w-5 h-5" />
             </button>
           )}
-          <span className="text-sm font-semibold text-white tracking-tight">HODOI Dictation</span>
+          <BrandMark />
+          <span className="text-sm font-semibold text-brand-text tracking-tight">HODOI Dictation</span>
           <div className="ml-auto">{ThemeToggleButton}</div>
         </div>
 
         {focusMode && (
-          <div className="hidden lg:flex items-center justify-between px-4 py-2 border-b border-white/[0.06] bg-[#050507]/70 shrink-0">
+          <div className="hidden lg:flex items-center justify-between px-5 py-2 border-b glass-sidebar shrink-0">
             <button
               type="button"
               onClick={onToggleFocusMode}
-              className="px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-xs text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
+              className="px-3 py-1.5 rounded-xl glass-well text-xs font-medium text-brand-text-dim hover:text-brand-text transition-colors"
             >
               {t('nav.showSidebar')}
             </button>
@@ -311,7 +329,13 @@ const AppShell: React.FC<AppShellProps> = ({
           </div>
         )}
 
-        <main className="flex-1 min-w-0 h-full overflow-y-auto studio-backdrop px-5 sm:px-7 lg:px-9 py-6">
+        <main
+          className={`flex-1 min-w-0 h-full px-5 sm:px-7 lg:px-8 ${
+            lockViewport
+              ? 'overflow-y-auto lg:overflow-hidden py-4'
+              : 'overflow-y-auto py-6'
+          }`}
+        >
           {children}
         </main>
       </div>

@@ -17,6 +17,18 @@ export const generateDiff = (correct: string, userInput: string): DiffSegment[] 
 
   const m = normCorrect.length;
   const n = normUser.length;
+
+  // Guard against accidental huge pastes freezing the UI or allocating large DP matrices.
+  const MAX_DIFF_CELLS = 250_000;
+  if (m * n > MAX_DIFF_CELLS) {
+    if (normCorrect === normUser) {
+      return normCorrect ? [{ text: normCorrect, status: DiffStatus.Correct }] : [];
+    }
+    const fallback: DiffSegment[] = [];
+    if (normCorrect) fallback.push({ text: normCorrect, status: DiffStatus.Missing });
+    if (normUser) fallback.push({ text: normUser.slice(0, 500), status: DiffStatus.Extra });
+    return fallback;
+  }
   
   // dp[i][j] will be the length of LCS of normCorrect[0..i-1] and normUser[0..j-1]
   const dp: number[][] = Array(m + 1).fill(0).map(() => Array(n + 1).fill(0));

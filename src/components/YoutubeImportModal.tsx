@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getYouTubeThumbnail, validateYouTubeUrl } from '../services/youtubeService';
 import {
   importYoutubeToVault,
@@ -31,6 +31,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
   const [progress, setProgress] = useState<YoutubeImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aiConfig, setAiConfig] = useState<AiTranslationConfigView | null>(null);
+  const importInFlightRef = useRef(false);
 
   useEffect(() => {
     setTranslateLang(resolvedTranslateLang);
@@ -82,7 +83,8 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
   }, []);
 
   const handleImport = async () => {
-    if (!validation?.isValid) return;
+    if (!validation?.isValid || importInFlightRef.current) return;
+    importInFlightRef.current = true;
     setImporting(true);
     setError(null);
     setProgress({ stage: 'starting', message: t('youtubeImport.starting') });
@@ -98,6 +100,7 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      importInFlightRef.current = false;
       setImporting(false);
     }
   };
@@ -148,6 +151,8 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
                 src={thumbnailUrl}
                 alt={t('youtubeImport.thumbnailAlt')}
                 className="h-full w-full object-cover"
+                decoding="async"
+                referrerPolicy="no-referrer"
               />
             </div>
           )}

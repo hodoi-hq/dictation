@@ -26,7 +26,14 @@ const CatHeatmap: React.FC<CatHeatmapProps> = ({ weeks = 26 }) => {
       const currentActivity = getActivityData();
       setActivityData(currentActivity);
       const newTotalBlocks = Object.values(currentActivity).reduce((sum, day) => sum + day.blocksSolved, 0);
-      localStorage.setItem('vcdt-total-blocks-solved', String(newTotalBlocks));
+      const nextTotalStr = String(newTotalBlocks);
+      try {
+        if (localStorage.getItem('vcdt-total-blocks-solved') !== nextTotalStr) {
+          localStorage.setItem('vcdt-total-blocks-solved', nextTotalStr);
+        }
+      } catch {
+        // Ignore storage failures in restricted contexts.
+      }
       setTotalBlocks(newTotalBlocks);
     };
 

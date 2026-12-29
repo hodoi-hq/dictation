@@ -57,7 +57,6 @@ pub fn run() {
             ai_translate::get_ai_translation_config,
             ai_translate::save_ai_translation_config,
             ai_translate::test_ai_translation_config,
-            youtube::create_empty_vault,
             youtube::import_youtube_to_vault,
             youtube::delete_vault_item_files,
             storage::get_storage_info,

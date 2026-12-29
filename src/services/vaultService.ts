@@ -202,43 +202,64 @@ export class VaultService {
     });
     const handle = this.openFolderByPath(result.folder_path);
     const metadata = await this.rescanVault(handle);
-    await this.saveVaultMetadata(handle, metadata);
     return { result, metadata, handle };
   }
 
-  /**
-   * Create an empty vault folder and register it (Tauri desktop only)
-   */
-  static async createEmptyVault(
-    parentDir: string,
-    vaultName: string
-  ): Promise<{ metadata: VaultMetadata; handle: VaultHandle }> {
-    if (!isTauri()) {
-      throw new Error('Creating an empty vault is only available in the desktop app.');
-    }
-
-    const path = await invoke<string>('create_empty_vault', { parentDir, vaultName });
-    const handle = this.openFolderByPath(path);
-    const scanResult = await this.scanFolder(handle);
-    const metadata = await this.loadOrCreateVaultMetadata(handle, scanResult);
-    metadata.folder_display_name = vaultName.trim();
-    await this.saveVaultMetadata(handle, metadata);
-    this.addToRecentVaults(metadata);
-    return { metadata, handle };
+  private static itemsSignature(items: VaultItem[]): string {
+    return JSON.stringify(
+      items.map((item) => [
+        item.id,
+        item.audio_file,
+        item.subtitle_file,
+        item.youtube_video_id || '',
+        item.url_youtube || ''
+      ])
+    );
   }
 
   /**
-   * Rescan a vault folder and refresh meta_vault.json while preserving progress
+   * Rescan a vault folder and refresh meta_vault.json while preserving progress.
+   * Only writes meta_vault.json when metadata did not exist yet or folder/items changed.
    */
-  static async rescanVault(handle: VaultHandle, existingMetadata?: VaultMetadata): Promise<VaultMetadata> {
+  static async rescanVault(
+    handle: VaultHandle,
+    existingMetadata?: VaultMetadata,
+    options?: { persist?: boolean }
+  ): Promise<VaultMetadata> {
     const scanResult = await this.scanFolder(handle);
-    const metadata = existingMetadata
-      ? this.updateVaultMetadata(
-          { ...existingMetadata, folder_path: this.folderPath(handle) },
-          scanResult
-        )
-      : await this.loadOrCreateVaultMetadata(handle, scanResult);
-    await this.saveVaultMetadata(handle, metadata);
+    const folderPath = this.folderPath(handle);
+    let baseline: VaultMetadata | null = existingMetadata ?? null;
+    let existedOnDisk = Boolean(existingMetadata);
+
+    if (!baseline) {
+      try {
+        const metadataText = await this.readTextFile(handle, this.VAULT_METADATA_FILENAME);
+        baseline = JSON.parse(metadataText) as VaultMetadata;
+        existedOnDisk = true;
+      } catch {
+        baseline = null;
+        existedOnDisk = false;
+      }
+    }
+
+    let metadata: VaultMetadata;
+    let changed = true;
+    if (baseline) {
+      const normalizedBase =
+        baseline.folder_path === folderPath ? baseline : { ...baseline, folder_path: folderPath };
+      const updated = this.updateVaultMetadata(normalizedBase, scanResult);
+      const pathChanged = baseline.folder_path !== folderPath;
+      const itemsChanged = this.itemsSignature(baseline.items) !== this.itemsSignature(updated.items);
+      changed = !existedOnDisk || pathChanged || itemsChanged;
+      metadata = changed ? updated : baseline;
+    } else {
+      metadata = this.createVaultMetadata(handle, scanResult);
+      changed = true;
+    }
+
+    if (options?.persist !== false && changed) {
+      await this.saveVaultMetadata(handle, metadata);
+    }
     this.addToRecentVaults(metadata);
     return metadata;
   }
@@ -595,12 +616,15 @@ export class VaultService {
     metadata: VaultMetadata
   ): Promise<void> {
     const metadataKey = `vault_metadata_${metadata.folder_path}`;
+    const serialized = JSON.stringify(metadata, null, 2);
+    let savedToFile = false;
     try {
       if (handle.kind === 'tauri') {
         await writeTextFile(
           await join(handle.path, this.VAULT_METADATA_FILENAME),
-          JSON.stringify(metadata, null, 2)
+          serialized
         );
+        savedToFile = true;
       } else {
         const dir = handle.handle as unknown as BrowserDirHandle;
         const fileHandle = await dir.getFileHandle(this.VAULT_METADATA_FILENAME, { create: true });
@@ -608,16 +632,21 @@ export class VaultService {
           throw new Error('createWritable not supported');
         }
         const writable = await fileHandle.createWritable();
-        await writable.write(JSON.stringify(metadata, null, 2));
+        await writable.write(serialized);
         await writable.close();
+        savedToFile = true;
       }
     } catch (error) {
       console.error('Error saving vault metadata to file:', error);
     }
-    try {
-      localStorage.setItem(metadataKey, JSON.stringify(metadata));
-    } catch (error) {
-      console.error('Error saving vault metadata to localStorage:', error);
+    // On Tauri desktop, meta_vault.json on disk is authoritative; avoid mirroring
+    // large metadata blobs to localStorage unless disk persistence failed.
+    if (handle.kind !== 'tauri' || !savedToFile) {
+      try {
+        localStorage.setItem(metadataKey, JSON.stringify(metadata));
+      } catch (error) {
+        console.error('Error saving vault metadata to localStorage:', error);
+      }
     }
   }
 
@@ -654,6 +683,14 @@ export class VaultService {
   static addToRecentVaults(metadata: VaultMetadata): void {
     try {
       const recentVaults = this.getRecentVaults();
+      const first = recentVaults[0];
+      if (
+        first &&
+        first.folderPath === metadata.folder_path &&
+        first.displayName === metadata.folder_display_name
+      ) {
+        return;
+      }
       const newVault = {
         folderPath: metadata.folder_path,
         displayName: metadata.folder_display_name,

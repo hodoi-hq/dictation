@@ -46,6 +46,10 @@ const playTone = (
 
     oscillator.start(context.currentTime + startTime);
     oscillator.stop(context.currentTime + startTime + duration);
+    oscillator.onended = () => {
+        oscillator.disconnect();
+        gainNode.disconnect();
+    };
 };
 
 export const correctSoundOptions = {
@@ -112,16 +116,3 @@ export const playSound = (soundType: 'correct' | 'incorrect', soundName: string)
       if (sound) sound.play(context);
     }
 };
-
-// It's a best practice to initialize the audio context upon the first user interaction.
-// We add event listeners that will be removed after the first interaction.
-const initListener = () => {
-    initializeAudioContext();
-    window.removeEventListener('click', initListener);
-    window.removeEventListener('keydown', initListener);
-    window.removeEventListener('touchstart', initListener);
-};
-
-window.addEventListener('click', initListener, { once: true });
-window.addEventListener('keydown', initListener, { once: true });
-window.addEventListener('touchstart', initListener, { once: true });

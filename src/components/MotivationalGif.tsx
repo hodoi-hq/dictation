@@ -45,7 +45,9 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall }) => {
       <iframe
         src={src}
         title={t('motivational.iframeTitle')}
+        loading="lazy"
         allow="autoplay; encrypted-media; picture-in-picture"
+        referrerPolicy="strict-origin-when-cross-origin"
         allowFullScreen
         className="w-full h-full rounded-xl shadow-lg border border-white/[0.08]"
       />

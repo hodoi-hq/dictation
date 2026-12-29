@@ -137,11 +137,11 @@ fn stopper_extension(name: &str) -> Option<String> {
         .map(|ext| ext.to_ascii_lowercase())
 }
 
-fn is_subtitle_file(name: &str) -> bool {
+pub(crate) fn is_subtitle_file(name: &str) -> bool {
     stopper_extension(name).is_some_and(|ext| SUBTITLE_EXTENSIONS.contains(&ext.as_str()))
 }
 
-fn is_audio_file(name: &str) -> bool {
+pub(crate) fn is_audio_file(name: &str) -> bool {
     stopper_extension(name).is_some_and(|ext| AUDIO_EXTENSIONS.contains(&ext.as_str()))
 }
 
@@ -192,18 +192,41 @@ fn display_path(path: &Path) -> String {
     }
 }
 
+fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create parent directory: {e}"))?;
+        }
+    }
+    let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config");
+    let tmp_path = path.with_file_name(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
+    fs::write(&tmp_path, bytes).map_err(|e| format!("Failed to write temporary file: {e}"))?;
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to replace file atomically: {err}"));
+    }
+    Ok(())
+}
+
 fn save_vaults_dir(app: &AppHandle, new_dir: &Path) -> Result<(), String> {
     let config_path = storage_config_path(app)?;
-    if let Some(parent) = config_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create config directory: {e}"))?;
-    }
     let config = StorageConfig {
         vaults_dir: display_path(new_dir),
     };
     let text = serde_json::to_string_pretty(&config)
         .map_err(|e| format!("Failed to serialize storage config: {e}"))?;
-    fs::write(&config_path, text).map_err(|e| format!("Failed to save storage config: {e}"))
+    write_file_atomic(&config_path, text.as_bytes())
+        .map_err(|e| format!("Failed to save storage config: {e}"))
+}
+
+pub(crate) fn ensure_managed_vault_dir(app: &AppHandle, target: &Path) -> Result<PathBuf, String> {
+    let (root, _, _) = resolve_vaults_dir(app)?;
+    ensure_direct_child_of(&root, target)
 }
 
 fn ensure_direct_child_of(root: &Path, target: &Path) -> Result<PathBuf, String> {
@@ -334,11 +357,9 @@ pub fn get_storage_info(app: AppHandle) -> Result<StorageInfo, String> {
     })
 }
 
-#[tauri::command]
-pub fn list_managed_vaults(app: AppHandle) -> Result<Vec<ManagedVaultSummary>, String> {
-    let (root, _, _) = resolve_vaults_dir(&app)?;
+fn list_managed_vaults_inner(root: &Path) -> Result<Vec<ManagedVaultSummary>, String> {
     let mut vaults = Vec::new();
-    for entry in fs::read_dir(&root).map_err(|e| format!("Failed to read vaults directory: {e}"))? {
+    for entry in fs::read_dir(root).map_err(|e| format!("Failed to read vaults directory: {e}"))? {
         let entry = entry.map_err(|e| format!("Failed to read vault entry: {e}"))?;
         if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
             continue;
@@ -416,6 +437,14 @@ pub fn list_managed_vaults(app: AppHandle) -> Result<Vec<ManagedVaultSummary>, S
 }
 
 #[tauri::command]
+pub async fn list_managed_vaults(app: AppHandle) -> Result<Vec<ManagedVaultSummary>, String> {
+    let (root, _, _) = resolve_vaults_dir(&app)?;
+    tokio::task::spawn_blocking(move || list_managed_vaults_inner(&root))
+        .await
+        .map_err(|e| format!("Failed to list vaults: {e}"))?
+}
+
+#[tauri::command]
 pub fn create_managed_vault(app: AppHandle, vault_name: String) -> Result<String, String> {
     let (root, _, _) = resolve_vaults_dir(&app)?;
     let clean_name = validate_vault_folder_name(&vault_name)?;
@@ -431,30 +460,42 @@ pub fn create_managed_vault(app: AppHandle, vault_name: String) -> Result<String
 }
 
 #[tauri::command]
-pub fn delete_managed_vault(app: AppHandle, vault_dir: String) -> Result<(), String> {
+pub async fn delete_managed_vault(app: AppHandle, vault_dir: String) -> Result<(), String> {
     let (root, _, _) = resolve_vaults_dir(&app)?;
-    let canonical = ensure_direct_child_of(&root, Path::new(&vault_dir))?;
-    fs::remove_dir_all(&canonical).map_err(|e| format!("Failed to delete vault folder: {e}"))
+    tokio::task::spawn_blocking(move || {
+        let canonical = ensure_direct_child_of(&root, Path::new(&vault_dir))?;
+        fs::remove_dir_all(&canonical).map_err(|e| format!("Failed to delete vault folder: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Failed to delete vault folder: {e}"))?
 }
 
 #[tauri::command]
-pub fn set_vaults_dir(
+pub async fn set_vaults_dir(
     app: AppHandle,
     new_dir: String,
     move_existing: bool,
 ) -> Result<StorageInfo, String> {
-    let trimmed = new_dir.trim();
+    let trimmed = new_dir.trim().to_string();
     if trimmed.is_empty() {
         return Err("Storage folder cannot be empty.".to_string());
     }
     let (old_dir, _, _) = resolve_vaults_dir(&app)?;
-    let new_path = PathBuf::from(trimmed);
-    fs::create_dir_all(&new_path).map_err(|e| format!("Failed to create storage folder: {e}"))?;
-    let old_canon = fs::canonicalize(&old_dir).map_err(|e| format!("Failed to resolve current storage folder: {e}"))?;
-    let new_canon = fs::canonicalize(&new_path).map_err(|e| format!("Failed to resolve new storage folder: {e}"))?;
-    if move_existing && old_canon != new_canon {
-        move_vaults_between_dirs(&old_canon, &new_canon)?;
-    }
+    let new_canon = tokio::task::spawn_blocking(move || {
+        let new_path = PathBuf::from(&trimmed);
+        fs::create_dir_all(&new_path)
+            .map_err(|e| format!("Failed to create storage folder: {e}"))?;
+        let old_canon = fs::canonicalize(&old_dir)
+            .map_err(|e| format!("Failed to resolve current storage folder: {e}"))?;
+        let new_canon = fs::canonicalize(&new_path)
+            .map_err(|e| format!("Failed to resolve new storage folder: {e}"))?;
+        if move_existing && old_canon != new_canon {
+            move_vaults_between_dirs(&old_canon, &new_canon)?;
+        }
+        Ok::<PathBuf, String>(new_canon)
+    })
+    .await
+    .map_err(|e| format!("Failed to move vaults directory: {e}"))??;
     save_vaults_dir(&app, &new_canon)?;
     get_storage_info(app)
 }
@@ -652,13 +693,17 @@ fn export_vault_to_zip_inner(
 }
 
 #[tauri::command]
-pub fn export_vault_zip(
+pub async fn export_vault_zip(
     app: AppHandle,
     vault_dir: String,
     dest_zip_path: String,
 ) -> Result<usize, String> {
     let (root, _, _) = resolve_vaults_dir(&app)?;
-    export_vault_to_zip_inner(&root, Path::new(&vault_dir), Path::new(&dest_zip_path))
+    tokio::task::spawn_blocking(move || {
+        export_vault_to_zip_inner(&root, Path::new(&vault_dir), Path::new(&dest_zip_path))
+    })
+    .await
+    .map_err(|e| format!("Failed to export vault zip: {e}"))?
 }
 
 fn is_harmless_metadata(raw: &str) -> bool {
@@ -1273,13 +1318,17 @@ fn import_vault_from_zip_inner(
 }
 
 #[tauri::command]
-pub fn import_vault_zip(
+pub async fn import_vault_zip(
     app: AppHandle,
     zip_path: String,
     desired_name: Option<String>,
 ) -> Result<ImportVaultResult, String> {
     let (root, _, _) = resolve_vaults_dir(&app)?;
-    import_vault_from_zip_inner(&root, Path::new(&zip_path), desired_name.as_deref())
+    tokio::task::spawn_blocking(move || {
+        import_vault_from_zip_inner(&root, Path::new(&zip_path), desired_name.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Failed to import vault zip: {e}"))?
 }
 
 #[cfg(test)]

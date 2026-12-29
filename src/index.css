@@ -277,6 +277,10 @@ body {
   background-color: rgba(16, 185, 129, 0.12);
 }
 
+:root[data-theme="light"] .bg-amber-950\/40 {
+  background-color: rgba(245, 158, 11, 0.12);
+}
+
 :root[data-theme="light"] .bg-rose-950\/25,
 :root[data-theme="light"] .bg-rose-950\/40 {
   background-color: rgba(244, 63, 94, 0.10);

@@ -54,6 +54,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportedPath, setExportedPath] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
 
   const [showMotivationalEditor, setShowMotivationalEditor] = useState(false);
   const [tempYouTubeUrl, setTempYouTubeUrl] = useState('');
@@ -70,6 +71,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     setEditingDisplayName(false);
     setExportedPath(null);
   }, [metadata.folder_path, metadata.folder_display_name]);
+
+  useEffect(() => {
+    setImportNotice(null);
+  }, [metadata.folder_path]);
 
   useEffect(() => {
     if (!modePickerItem) return;
@@ -139,7 +144,26 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
     onUpdateMetadata(updatedMetadata);
     setHighlightedItemId(result.id);
-  }, [vaultHandle, metadata, onUpdateMetadata]);
+    if (result.translation_warning) {
+      setImportNotice({
+        tone: 'warning',
+        text: t('vaultPanel.importTranslationWarning', {
+          title: result.title,
+          reason: result.translation_warning
+        })
+      });
+    } else if (result.translated_language) {
+      setImportNotice({
+        tone: 'success',
+        text: t('vaultPanel.importTranslatedSuccess', {
+          title: result.title,
+          source: result.translation_source === 'ai' ? 'AI' : 'YouTube'
+        })
+      });
+    } else {
+      setImportNotice(null);
+    }
+  }, [vaultHandle, metadata, onUpdateMetadata, t]);
 
   const handleSaveDisplayName = useCallback(async () => {
     const trimmedName = displayName.trim();
@@ -367,7 +391,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setShowImportModal(true)}
+              onClick={() => {
+                setImportNotice(null);
+                setShowImportModal(true);
+              }}
               disabled={!canImportFromYouTube}
               title={canImportFromYouTube ? undefined : t('vaultPanel.youtubeDesktopOnly')}
               className="flex items-center gap-1.5 px-4 py-2 bg-white text-black text-sm font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
@@ -430,6 +457,25 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         {exportedPath && (
           <div className="mt-3 p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-xs text-emerald-200 break-all">
             {t('vaultPanel.exportedTo', { path: exportedPath })}
+          </div>
+        )}
+        {importNotice && (
+          <div
+            className={`mt-3 p-3 rounded-xl text-xs flex items-start justify-between gap-3 ${
+              importNotice.tone === 'warning'
+                ? 'bg-amber-950/40 border border-amber-500/40 text-amber-200'
+                : 'bg-emerald-950/40 border border-emerald-500/40 text-emerald-200'
+            }`}
+          >
+            <span>{importNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setImportNotice(null)}
+              className="shrink-0 rounded-full p-0.5 hover:bg-white/10 transition-colors"
+              aria-label={t('common.close')}
+            >
+              <XMarkIcon className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
       </div>
@@ -520,7 +566,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           </div>
           <div className="flex flex-wrap justify-center gap-3">
             <button
-              onClick={() => setShowImportModal(true)}
+              onClick={() => {
+                setImportNotice(null);
+                setShowImportModal(true);
+              }}
               disabled={!canImportFromYouTube}
               title={canImportFromYouTube ? undefined : t('vaultPanel.youtubeDesktopOnly')}
               className="flex items-center gap-2 px-5 py-2.5 bg-white text-black font-semibold text-sm rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"

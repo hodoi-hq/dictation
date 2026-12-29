@@ -6,6 +6,7 @@ import { isTauri } from '../services/runtime';
 import YoutubeImportModal from './YoutubeImportModal';
 import CatHeatmap from './CatHeatmap';
 import type { YoutubeImportResult } from '../services/youtubeImportService';
+import { useI18n } from '../i18n';
 import {
   PlayIcon,
   PencilIcon,
@@ -14,12 +15,12 @@ import {
   TrendingDownIcon,
   MinusIcon,
   SpinnerIcon,
-  LinkIcon,
   PlusIcon,
   FolderOpenIcon,
   VideoCameraIcon,
   MusicalNoteIcon,
   HeadphonesIcon,
+  TrashIcon,
   XMarkIcon
 } from './icons';
 
@@ -38,6 +39,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   onBackToVaultSelector,
   onUpdateMetadata
 }) => {
+  const { t } = useI18n();
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [displayName, setDisplayName] = useState(metadata.folder_display_name);
   const [loadingItem, setLoadingItem] = useState<string | null>(null);
@@ -50,9 +52,13 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   const [rescanLoading, setRescanLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [editingYouTube, setEditingYouTube] = useState<{ type: 'default' | 'item'; itemId?: string } | null>(null);
+  const [showMotivationalEditor, setShowMotivationalEditor] = useState(false);
   const [tempYouTubeUrl, setTempYouTubeUrl] = useState('');
   const [youTubeValidation, setYouTubeValidation] = useState<{ isValid: boolean; error?: string } | null>(null);
+
+  const [deletingItem, setDeletingItem] = useState<VaultItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const canImportFromYouTube = isTauri() && vaultHandle.kind === 'tauri';
 
@@ -81,11 +87,11 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       onUpdateMetadata(updatedMetadata);
     } catch (error) {
       console.error('Error rescanning vault:', error);
-      setActionError(error instanceof Error ? error.message : 'Failed to rescan vault folder');
+      setActionError(error instanceof Error ? error.message : t('vaultPanel.rescanFailed'));
     } finally {
       setRescanLoading(false);
     }
-  }, [vaultHandle, metadata, onUpdateMetadata]);
+  }, [vaultHandle, metadata, onUpdateMetadata, t]);
 
   const handleYoutubeImported = useCallback(async (result: YoutubeImportResult) => {
     const rescanned = await VaultService.rescanVault(vaultHandle, metadata);
@@ -93,7 +99,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       id: result.id,
       title: result.title,
       subtitle_file: result.subtitle_file,
-      youtube_video_id: result.video_id
+      youtube_video_id: result.video_id,
+      url_youtube: result.url_youtube
     });
     await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
     onUpdateMetadata(updatedMetadata);
@@ -135,89 +142,75 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       onStartPractice(practiceSet, audioUrl, item, mode, startFresh);
     } catch (error) {
       console.error('Error starting practice:', error);
-      alert(`Failed to start practice: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setActionError(`${t('vaultPanel.startPracticeFailed')}: ${error instanceof Error ? error.message : t('common.unknownError')}`);
     } finally {
       setLoadingItem(null);
       setLaunchingMode(null);
     }
-  }, [vaultHandle, metadata.folder_display_name, onStartPractice]);
+  }, [vaultHandle, metadata.folder_display_name, onStartPractice, t]);
 
-  const handleStartEditYouTube = useCallback((target: { type: 'default' | 'item'; itemId?: string }) => {
-    if (target.type === 'default') {
-      setTempYouTubeUrl(metadata.motivational_youtube_url || '');
-    } else {
-      const item = metadata.items.find(entry => entry.id === target.itemId);
-      const videoId = item?.youtube_video_id;
-      setTempYouTubeUrl(videoId ? `https://www.youtube.com/watch?v=${videoId}` : '');
-    }
-    setEditingYouTube(target);
+  const openMotivationalEditor = useCallback(() => {
+    setTempYouTubeUrl(metadata.motivational_youtube_url || '');
+    setShowMotivationalEditor(true);
     setYouTubeValidation(null);
   }, [metadata]);
 
   const handleYouTubeUrlChange = useCallback((url: string) => {
     setTempYouTubeUrl(url);
     if (url.trim()) {
-      const validation = validateYouTubeUrl(url, {
-        allowPlaylists: editingYouTube?.type === 'default'
-      });
+      const validation = validateYouTubeUrl(url, { allowPlaylists: true });
       setYouTubeValidation(validation);
     } else {
       setYouTubeValidation(null);
     }
-  }, [editingYouTube]);
+  }, []);
 
   const closeYouTubeEditor = useCallback(() => {
-    setEditingYouTube(null);
+    setShowMotivationalEditor(false);
     setTempYouTubeUrl('');
     setYouTubeValidation(null);
   }, []);
 
   const handleSaveYouTubeUrl = useCallback(async () => {
-    if (!editingYouTube) return;
     const finalUrl = tempYouTubeUrl.trim() || undefined;
+    if (finalUrl && youTubeValidation && !youTubeValidation.isValid) return;
 
-    if (editingYouTube.type === 'default') {
-      if (finalUrl && youTubeValidation && !youTubeValidation.isValid) return;
-      const updatedMetadata: VaultMetadata = {
-        ...metadata,
-        motivational_youtube_url: finalUrl,
-        updated_at: new Date().toISOString()
-      };
-      try {
-        await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
-        onUpdateMetadata(updatedMetadata);
-        closeYouTubeEditor();
-      } catch (error) {
-        console.error('Error saving YouTube URL:', error);
-        alert('Failed to save YouTube URL');
-      }
-      return;
-    }
-
-    let videoId: string | undefined;
-    if (finalUrl) {
-      const validation = validateYouTubeUrl(finalUrl);
-      if (!validation.isValid || !validation.videoId) {
-        setYouTubeValidation(validation);
-        return;
-      }
-      videoId = validation.videoId;
-    }
-
+    const updatedMetadata: VaultMetadata = {
+      ...metadata,
+      motivational_youtube_url: finalUrl,
+      updated_at: new Date().toISOString()
+    };
     try {
-      const updatedMetadata = VaultService.attachYoutubeVideo(
-        metadata,
-        editingYouTube.itemId!,
-        videoId
-      );
       await VaultService.saveVaultMetadata(vaultHandle, updatedMetadata);
       onUpdateMetadata(updatedMetadata);
       closeYouTubeEditor();
     } catch (error) {
-      console.error('Error saving item YouTube URL:', error);
-      alert('Failed to save YouTube URL');
+      console.error('Error saving YouTube URL:', error);
+      alert(t('vaultPanel.saveYoutubeFailed'));
     }
-  }, [editingYouTube, tempYouTubeUrl, youTubeValidation, metadata, vaultHandle, onUpdateMetadata, closeYouTubeEditor]);
+  }, [tempYouTubeUrl, youTubeValidation, metadata, vaultHandle, onUpdateMetadata, closeYouTubeEditor, t]);
+
+  const handleConfirmDeleteItem = useCallback(async () => {
+    if (!deletingItem || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await VaultService.deleteItemFiles(vaultHandle, deletingItem);
+      const updated = VaultService.removeVaultItem(metadata, deletingItem.id);
+      await VaultService.saveVaultMetadata(vaultHandle, updated);
+      onUpdateMetadata(updated);
+      setDeletingItem(null);
+    } catch (error) {
+      console.error('Error deleting vault item:', error);
+      setDeleteError(
+        t('vaultPanel.deleteItemError', {
+          error: error instanceof Error ? error.message : t('vaultPanel.deleteItemFailed'),
+        })
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }, [deletingItem, deleting, vaultHandle, metadata, onUpdateMetadata, t]);
 
   const getTrendIcon = (trend: string) => {
     switch (trend) {
@@ -233,13 +226,13 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   };
 
   const formatDate = (dateString: string | null) => {
-    if (!dateString) return 'Never';
+    if (!dateString) return t('common.never');
     const date = new Date(dateString);
     const now = new Date();
     const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
     const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
+    if (diffDays === 0) return t('common.today');
+    if (diffDays === 1) return t('common.yesterday');
     return date.toLocaleDateString();
   };
 
@@ -265,7 +258,6 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     pending: metadata.items.filter(item => item.status !== 'completed').length
   };
   const completionRate = stats.total > 0 ? (stats.completed / stats.total) * 100 : 0;
-  const isItemEditor = editingYouTube?.type === 'item';
   const pickerDraft = modePickerItem?.draft && modePickerItem.draft.total_blocks > 0
     ? modePickerItem.draft
     : null;
@@ -310,13 +302,13 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                   onClick={handleSaveDisplayName}
                   className="px-3 py-1.5 bg-white text-black font-semibold rounded-full text-xs"
                 >
-                  Save
+                  {t('common.save')}
                 </button>
                 <button
                   onClick={handleCancelEdit}
                   className="px-3 py-1.5 bg-white/[0.06] border border-white/[0.08] rounded-full text-xs text-white"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </div>
             ) : (
@@ -325,7 +317,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 <button
                   onClick={() => setEditingDisplayName(true)}
                   className="p-1.5 hover:bg-white/[0.06] rounded-full transition-colors shrink-0"
-                  title="Edit vault name"
+                  title={t('vaultPanel.editVaultName')}
                 >
                   <PencilIcon className="w-4 h-4 text-brand-text-dim hover:text-white" />
                 </button>
@@ -343,11 +335,11 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <button
               onClick={() => setShowImportModal(true)}
               disabled={!canImportFromYouTube}
-              title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
+              title={canImportFromYouTube ? undefined : t('vaultPanel.youtubeDesktopOnly')}
               className="flex items-center gap-1.5 px-4 py-2 bg-white text-black text-sm font-semibold rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
             >
               <PlusIcon className="w-4 h-4" />
-              Import YouTube
+              {t('vaultPanel.importYoutube')}
             </button>
             <button
               onClick={handleRescan}
@@ -355,15 +347,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
             >
               {rescanLoading ? <SpinnerIcon className="w-4 h-4" /> : null}
-              {rescanLoading ? 'Rescanning...' : 'Rescan'}
+              {rescanLoading ? t('vaultPanel.rescanning') : t('vaultPanel.rescan')}
             </button>
             <button
-              onClick={() => handleStartEditYouTube({ type: 'default' })}
+              onClick={openMotivationalEditor}
               className="relative flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
-              title={metadata.motivational_youtube_url ? metadata.motivational_youtube_url : 'Set motivational video'}
+              title={metadata.motivational_youtube_url ? metadata.motivational_youtube_url : t('vaultPanel.motivationalVideo')}
             >
               <VideoCameraIcon className="w-4 h-4" />
-              Motivational Video
+              {t('vaultPanel.motivationalVideo')}
               {metadata.motivational_youtube_url && (
                 <span className="w-1.5 h-1.5 rounded-full bg-brand-success" />
               )}
@@ -372,7 +364,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               onClick={onBackToVaultSelector}
               className="lg:hidden px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-sm text-brand-text-dim hover:text-white transition-colors"
             >
-              All Vaults
+              {t('vaultPanel.allVaults')}
             </button>
           </div>
         </div>
@@ -387,19 +379,19 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         <section className="xl:col-span-5 rounded-2xl bg-white/[0.035] border border-white/[0.07] p-5 space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-3">
             <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Total</div>
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.total')}</div>
               <div className="text-2xl font-bold text-white tabular-nums">{stats.total}</div>
             </div>
             <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Completed</div>
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.completed')}</div>
               <div className="text-2xl font-bold text-brand-success tabular-nums">{stats.completed}</div>
             </div>
             <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Pending</div>
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.pending')}</div>
               <div className="text-2xl font-bold text-brand-warning tabular-nums">{stats.pending}</div>
             </div>
             <div className="rounded-xl border border-white/[0.05] bg-black/30 p-3.5">
-              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">Progress</div>
+              <div className="text-[10px] uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.progress')}</div>
               <div className="text-2xl font-bold text-brand-accent tabular-nums">{completionRate.toFixed(1)}%</div>
             </div>
           </div>
@@ -412,14 +404,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             </div>
             <div className="flex justify-between text-[11px] text-brand-text-dim mt-1.5">
               <span>0%</span>
-              <span>{completionRate.toFixed(1)}% Complete</span>
+              <span>{t('vaultPanel.percentComplete', { percent: completionRate.toFixed(1) })}</span>
               <span>100%</span>
             </div>
           </div>
           <p className="text-xs text-brand-text-dim">
-            Completion rule: at least{' '}
-            <span className="text-brand-text font-semibold">{metadata.completion_rules.accuracy_pct_threshold}% accuracy</span>{' '}
-            on the latest attempt marks an item completed.
+            {t('vaultPanel.completionRuleWithThreshold', {
+              threshold: metadata.completion_rules.accuracy_pct_threshold,
+            })}
           </p>
         </section>
 
@@ -431,9 +423,9 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div className="flex gap-1.5 p-1 rounded-full bg-white/[0.04] border border-white/[0.07] w-fit">
           {[
-            { key: 'all', label: 'All', count: stats.total },
-            { key: 'pending', label: 'Pending', count: stats.pending },
-            { key: 'completed', label: 'Completed', count: stats.completed }
+            { key: 'all', label: t('common.all'), count: stats.total },
+            { key: 'pending', label: t('common.pending'), count: stats.pending },
+            { key: 'completed', label: t('common.completed'), count: stats.completed }
           ].map((tab) => (
             <button
               key={tab.key}
@@ -452,8 +444,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search items..."
-          aria-label="Search items"
+          placeholder={t('vaultPanel.searchItems')}
+          aria-label={t('vaultPanel.searchItems')}
           className="w-full sm:w-72 px-4 py-2 rounded-full bg-white/[0.05] border border-white/[0.08] text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40 focus:border-brand-accent/30"
         />
       </div>
@@ -462,34 +454,34 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         <div className="rounded-2xl border border-dashed border-white/[0.12] bg-white/[0.025] p-12 text-center space-y-4">
           <FolderOpenIcon className="w-12 h-12 mx-auto text-brand-text-dim/60" />
           <div>
-            <p className="text-lg font-semibold text-white">This vault is empty</p>
+            <p className="text-lg font-semibold text-white">{t('vaultPanel.emptyTitle')}</p>
             <p className="text-sm text-brand-text-dim mt-1 max-w-xl mx-auto">
-              Import a video from YouTube, or drop .mp3/.m4a audio files and matching .srt subtitles into the vault folder, then click Rescan.
+              {t('vaultPanel.emptyDesc')}
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-3">
             <button
               onClick={() => setShowImportModal(true)}
               disabled={!canImportFromYouTube}
-              title={canImportFromYouTube ? undefined : 'YouTube import is available in the desktop app'}
+              title={canImportFromYouTube ? undefined : t('vaultPanel.youtubeDesktopOnly')}
               className="flex items-center gap-2 px-5 py-2.5 bg-white text-black font-semibold text-sm rounded-full hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
             >
               <PlusIcon className="w-4 h-4" />
-              Import YouTube
+              {t('vaultPanel.importYoutube')}
             </button>
             <button
               onClick={handleRescan}
               disabled={rescanLoading}
               className="px-5 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60"
             >
-              {rescanLoading ? 'Rescanning...' : 'Rescan'}
+              {rescanLoading ? t('vaultPanel.rescanning') : t('vaultPanel.rescan')}
             </button>
           </div>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-12 text-center text-brand-text-dim">
           <ChartBarIcon className="w-10 h-10 mx-auto mb-3 opacity-40" />
-          <p className="text-sm">No items match your filter or search.</p>
+          <p className="text-sm">{t('vaultPanel.noMatch')}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
@@ -500,8 +492,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             const draft = item.draft && item.draft.total_blocks > 0 ? item.draft : null;
             const isInProgress = Boolean(draft && item.status !== 'completed');
             const statusLabel = isInProgress
-              ? `In progress · ${draft!.answered_indices.length}/${draft!.total_blocks}`
-              : item.status === 'completed' ? 'Completed' : 'Pending';
+              ? `${t('vaultPanel.inProgress')} · ${draft!.answered_indices.length}/${draft!.total_blocks}`
+              : item.status === 'completed' ? t('vaultPanel.completed') : t('vaultPanel.pending');
             const statusBadgeClass = isInProgress
               ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
               : item.status === 'completed'
@@ -532,13 +524,13 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       {statusLabel}
                     </span>
                     <span className="pointer-events-none absolute top-2.5 right-2.5 z-20 inline-flex items-center rounded-full border border-white/10 bg-black/50 px-2.5 py-0.5 text-[10px] font-semibold text-white/80 backdrop-blur-md">
-                      YouTube
+                      {t('vaultPanel.youtube')}
                     </span>
                     <button
                       onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
                       className="absolute inset-0 z-10 flex items-end justify-end p-3 disabled:cursor-wait"
-                      aria-label={`Start practice: ${title}`}
+                      aria-label={`${t('vaultPanel.startPractice')}: ${title}`}
                     >
                       <span className="flex w-11 h-11 items-center justify-center rounded-full bg-white text-black shadow-xl hover:scale-105 transition-all">
                         {loadingItem === item.id ? (
@@ -568,22 +560,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                     <span className={`pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-md ${statusBadgeClass}`}>
                       {statusLabel}
                     </span>
-                    <button
-                      onClick={() => handleStartEditYouTube({ type: 'item', itemId: item.id })}
-                      className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/50 px-2.5 py-1 text-[10px] font-semibold text-white/80 backdrop-blur-md hover:border-white/25 hover:text-white transition-colors"
-                      title="Attach YouTube video link"
-                    >
-                      <LinkIcon className="w-3 h-3" />
-                      Attach video
-                    </button>
                     <span className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center rounded-full border border-white/10 bg-black/50 px-2.5 py-0.5 text-[10px] font-semibold text-brand-accent backdrop-blur-md">
-                      Offline Audio
+                      {t('vaultPanel.offlineAudio')}
                     </span>
                     <button
                       onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
                       className="absolute inset-0 z-10 flex items-end justify-end p-3 disabled:cursor-wait"
-                      aria-label={`Start practice: ${title}`}
+                      aria-label={`${t('vaultPanel.startPractice')}: ${title}`}
                     >
                       <span className="flex w-11 h-11 items-center justify-center rounded-full bg-white text-black shadow-xl hover:scale-105 transition-all">
                         {loadingItem === item.id ? (
@@ -608,7 +592,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                   <h3 className="text-sm font-semibold text-white line-clamp-2" title={title}>{title}</h3>
                   {draft && item.status === 'completed' && (
                     <span className="inline-flex w-fit items-center rounded-full border border-brand-accent/30 bg-brand-accent/10 px-2 py-0.5 text-[10px] font-semibold text-brand-accent">
-                      Resuming {draft.current_index + 1}/{draft.total_blocks}
+                      {t('vaultPanel.resumingProgress', {
+                        current: draft.current_index + 1,
+                        total: draft.total_blocks,
+                      })}
                     </span>
                   )}
 
@@ -624,30 +611,20 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       </div>
                       {delta && (
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                          {renderDeltaChip('Accuracy', delta.accuracy_pct, '%', true)}
-                          {renderDeltaChip('Time', delta.time_sec, 's', false)}
-                          {renderDeltaChip('WPM', delta.wpm, '', true)}
+                          {renderDeltaChip(t('vaultPanel.metricAccuracy'), delta.accuracy_pct, '%', true)}
+                          {renderDeltaChip(t('vaultPanel.metricTime'), delta.time_sec, 's', false)}
+                          {renderDeltaChip(t('vaultPanel.metricWpm'), delta.wpm, '', true)}
                         </div>
                       )}
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2 text-xs text-brand-text-dim">
-                      <span>Not practiced yet</span>
+                      <span>{t('vaultPanel.notPracticedYet')}</span>
                       {getTrendIcon(item.progress.trend)}
                     </div>
                   )}
 
                   <div className="mt-auto flex items-center gap-2 pt-1">
-                    {item.youtube_video_id && (
-                      <button
-                        onClick={() => handleStartEditYouTube({ type: 'item', itemId: item.id })}
-                        className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
-                        title="Edit YouTube video link"
-                      >
-                        <LinkIcon className="w-3 h-3" />
-                        Edit video
-                      </button>
-                    )}
                     <button
                       onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
@@ -656,14 +633,27 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       {loadingItem === item.id ? (
                         <>
                           <SpinnerIcon className="w-3.5 h-3.5" />
-                          Loading...
+                          {t('common.loading')}
                         </>
                       ) : (
                         <>
                           <PlayIcon className="w-3.5 h-3.5" />
-                          {item.status === 'completed' ? 'Practice Again' : 'Start Practice'}
+                          {item.status === 'completed' ? t('vaultPanel.practiceAgain') : t('vaultPanel.startPractice')}
                         </>
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteError(null);
+                        setDeletingItem(item);
+                      }}
+                      className="p-1.5 rounded-full text-brand-text-dim hover:text-brand-error hover:bg-rose-500/10 transition-colors"
+                      aria-label={t('vaultPanel.deleteItem')}
+                      title={t('vaultPanel.deleteItem')}
+                    >
+                      <TrashIcon className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -714,10 +704,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
                       : 'bg-black/55 text-white/75 border-white/10'
                   }`}>
-                    {modePickerItem.status === 'completed' ? 'Completed' : 'Pending'}
+                    {modePickerItem.status === 'completed' ? t('vaultPanel.completed') : t('vaultPanel.pending')}
                   </span>
                   <span className="inline-flex items-center rounded-full border border-white/10 bg-black/40 px-2.5 py-0.5 text-[10px] font-semibold text-white/80">
-                    {modePickerItem.youtube_video_id ? 'YouTube' : 'Offline Audio'}
+                    {modePickerItem.youtube_video_id ? t('vaultPanel.youtube') : t('vaultPanel.offlineAudio')}
                   </span>
                 </div>
               </div>
@@ -731,7 +721,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 }}
                 disabled={Boolean(loadingItem)}
                 className="self-start p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
-                aria-label="Close"
+                aria-label={t('common.close')}
               >
                 <XMarkIcon className="w-4 h-4" />
               </button>
@@ -752,12 +742,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-white">
-                    {pickerDraft ? 'Resume Dictation' : 'Dictation'}
+                    {pickerDraft ? t('vaultPanel.modePickerResumeDictation') : t('vaultPanel.modePickerDictation')}
                   </div>
                   <p className="mt-1 text-xs text-brand-text-dim leading-relaxed">
                     {pickerDraft
-                      ? `Continue from block ${pickerDraft.current_index + 1} of ${pickerDraft.total_blocks} (${pickerDraft.answered_indices.length} solved).`
-                      : 'Listen sentence by sentence, type what you hear, and track accuracy.'}
+                      ? t('vaultPanel.modePickerResumeDesc', {
+                          current: pickerDraft.current_index + 1,
+                          total: pickerDraft.total_blocks,
+                        })
+                      : t('vaultPanel.modePickerDictationDesc')}
                   </p>
                 </div>
               </button>
@@ -775,9 +768,9 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                   {launchingMode === 'listen' && <SpinnerIcon className="w-4 h-4 text-brand-accent" />}
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-white">Listen Only</div>
+                  <div className="text-sm font-semibold text-white">{t('vaultPanel.modePickerListen')}</div>
                   <p className="mt-1 text-xs text-brand-text-dim leading-relaxed">
-                    Play continuously with synced scrolling lyrics. Click any line to jump.
+                    {t('vaultPanel.modePickerListenDesc')}
                   </p>
                 </div>
               </button>
@@ -790,14 +783,75 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 disabled={Boolean(loadingItem)}
                 className="w-full px-4 py-2 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-semibold text-brand-text-dim hover:text-white disabled:opacity-50 disabled:cursor-wait transition-colors"
               >
-                Start fresh from block 1
+                {t('vaultPanel.modePickerStartFresh')}
               </button>
             )}
           </div>
         </div>
       )}
 
-      {editingYouTube && (
+      {deletingItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => {
+            if (!deleting) {
+              setDeletingItem(null);
+              setDeleteError(null);
+            }
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('vaultPanel.deleteItemTitle')}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-semibold text-white">{t('vaultPanel.deleteItemTitle')}</h4>
+            <p className="text-sm font-semibold text-brand-text truncate" title={deletingItem.title || deletingItem.id}>
+              {deletingItem.title || deletingItem.id}
+            </p>
+            <p className="text-sm text-brand-text-dim">{t('vaultPanel.deleteItemDesc')}</p>
+            <div className="rounded-xl border border-white/[0.08] bg-black/30 p-3 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-text-dim">
+                {t('vaultPanel.deleteItemFiles')}
+              </p>
+              <p className="text-xs font-mono text-brand-text break-all">{deletingItem.subtitle_file}</p>
+              {deletingItem.audio_file && (
+                <p className="text-xs font-mono text-brand-text break-all">{deletingItem.audio_file}</p>
+              )}
+            </div>
+            {deleteError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-brand-error">
+                {deleteError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeletingItem(null);
+                  setDeleteError(null);
+                }}
+                disabled={deleting}
+                className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm text-white disabled:opacity-50 transition-colors"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteItem}
+                disabled={deleting}
+                className="px-4 py-2 rounded-full bg-rose-500/20 border border-rose-500/40 text-sm font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50 transition-colors"
+              >
+                {deleting ? t('vaultPanel.deleting') : t('vaultPanel.deleteItemConfirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMotivationalEditor && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={closeYouTubeEditor}
@@ -806,33 +860,24 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-brand-elevated p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <h4 className="text-base font-semibold text-white">
-              {isItemEditor ? 'Attach YouTube Video' : 'Set Motivational YouTube URL'}
-            </h4>
-            {isItemEditor && (
-              <p className="text-xs text-brand-text-dim">
-                Lesson: <span className="font-mono text-brand-text">{editingYouTube.itemId}</span>
-              </p>
-            )}
+            <h4 className="text-base font-semibold text-white">{t('vaultPanel.motivationalVideoModalTitle')}</h4>
             <div className="space-y-2">
               <input
                 type="url"
                 value={tempYouTubeUrl}
                 onChange={(e) => handleYouTubeUrlChange(e.target.value)}
-                placeholder={isItemEditor ? 'https://www.youtube.com/watch?v=...' : 'https://www.youtube.com/watch?v=... or playlist URL'}
+                placeholder={t('vaultPanel.motivationalVideoPlaceholder')}
                 className="w-full px-3.5 py-2.5 bg-black/40 border border-white/[0.08] rounded-xl text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40"
               />
               <p className="text-[11px] text-brand-text-dim">
-                {isItemEditor
-                  ? 'Single YouTube video URL only (playlists not supported). Leave empty to remove the video link.'
-                  : 'Video or playlist URL used as motivation during Audio mode practice.'}
+                {t('vaultPanel.motivationalVideoHint')}
               </p>
               {youTubeValidation && !youTubeValidation.isValid && (
-                <p className="text-brand-error text-xs">{youTubeValidation.error}</p>
+                <p className="text-brand-error text-xs">{t('vaultPanel.youtubeUrlInvalid')}</p>
               )}
               {youTubeValidation && youTubeValidation.isValid && (
                 <p className="text-brand-success text-xs">
-                  ✓ Valid YouTube {isItemEditor ? 'video' : 'video/playlist'} URL
+                  ✓ {t('vaultPanel.youtubeUrlValid')}
                 </p>
               )}
             </div>
@@ -841,14 +886,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                 onClick={closeYouTubeEditor}
                 className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm text-white transition-colors"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 onClick={handleSaveYouTubeUrl}
                 disabled={Boolean(tempYouTubeUrl.trim()) && Boolean(youTubeValidation && !youTubeValidation.isValid)}
                 className="px-4 py-2 bg-white hover:bg-neutral-200 text-black font-semibold rounded-full text-sm transition-colors disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed"
               >
-                Save
+                {t('common.save')}
               </button>
             </div>
           </div>

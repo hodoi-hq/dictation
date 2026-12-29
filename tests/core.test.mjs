@@ -204,6 +204,67 @@ It&#39;s &lt;great&gt;{\\an8} &quot;today&quot;&nbsp;now`);
   assert.equal(items[1].id, 'cue-2');
 });
 
+test('parseSubtitles normalizes bilingual English/Chinese and Chinese/English imports', () => {
+  const englishWithChinese = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+Hello world
+你好世界
+
+2
+00:00:02,000 --> 00:00:03,000
+Goodbye
+再见`);
+  assert.equal(englishWithChinese.language, 'english');
+  assert.equal(englishWithChinese.items[0].text, 'Hello world');
+  assert.equal(englishWithChinese.items[0].translation, '你好世界');
+  assert.equal(englishWithChinese.items[1].text, 'Goodbye');
+  assert.equal(englishWithChinese.items[1].translation, '再见');
+
+  const chineseWithEnglish = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+你好世界
+Hello world
+
+2
+00:00:02,000 --> 00:00:03,000
+再见
+Goodbye`);
+  assert.equal(chineseWithEnglish.language, 'chinese');
+  assert.equal(chineseWithEnglish.items[0].text, '你好世界');
+  assert.equal(chineseWithEnglish.items[0].translation, 'Hello world');
+  assert.equal(chineseWithEnglish.items[1].text, '再见');
+  assert.equal(chineseWithEnglish.items[1].translation, 'Goodbye');
+});
+
+test('parseSubtitles detects Pinyin and Vietnamese second lines on Chinese cues', () => {
+  const pinyin = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+谢谢
+Xièxie
+
+2
+00:00:02,000 --> 00:00:03,000
+我是中国人
+Wǒ shì zhōngguó rén`);
+  assert.equal(pinyin.language, 'chinese');
+  assert.equal(pinyin.items[0].reading, 'Xièxie');
+  assert.equal(pinyin.items[0].translation, undefined);
+  assert.equal(pinyin.items[1].reading, 'Wǒ shì zhōngguó rén');
+
+  const vietnamese = parseSubtitles(`1
+00:00:01,000 --> 00:00:02,000
+再见
+Tạm biệt
+
+2
+00:00:02,000 --> 00:00:03,000
+你好
+Xin chào`);
+  assert.equal(vietnamese.language, 'chinese');
+  assert.equal(vietnamese.items[0].translation, 'Tạm biệt');
+  assert.equal(vietnamese.items[1].translation, 'Xin chào');
+});
+
 test('parseSubtitles rejects files with no valid cues', () => {
   assert.throws(() => parseSubtitles('WEBVTT\n\nNOTE only a note'), /No valid subtitle cues found/);
 });
@@ -299,6 +360,7 @@ test('VaultService.upsertYoutubeItem creates subtitle-only items and updates the
   assert.equal(created.items[0].audio_file, null);
   assert.equal(created.items[0].subtitle_file, `${itemId}.srt`);
   assert.equal(created.items[0].youtube_video_id, 'dQw4w9WgXcQ');
+  assert.equal(created.items[0].url_youtube, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   assert.equal(created.items[0].status, 'pending');
   assert.equal(created.items[0].progress.latest, null);
 
@@ -337,10 +399,46 @@ test('VaultService.upsertYoutubeItem creates subtitle-only items and updates the
   assert.equal(updated.items.length, 1);
   assert.equal(updated.items[0].title, 'Updated Title');
   assert.equal(updated.items[0].youtube_video_id, 'q_97OvHN0jQ');
+  assert.equal(updated.items[0].url_youtube, 'https://www.youtube.com/watch?v=q_97OvHN0jQ');
   assert.equal(updated.items[0].audio_file, null);
   assert.equal(updated.items[0].status, 'completed');
   assert.equal(updated.items[0].last_practiced, '2026-01-02T00:00:00.000Z');
   assert.deepEqual(updated.items[0].progress, progress);
+});
+
+test('VaultService.removeVaultItem removes only the target item and preserves the rest', () => {
+  const progress = {
+    metric_type: 'WER',
+    latest: null,
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'none',
+  };
+  const makeItem = (id) => ({
+    id,
+    audio_file: `${id}.mp3`,
+    subtitle_file: `${id}.srt`,
+    last_practiced: null,
+    status: 'pending',
+    progress,
+  });
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [makeItem('keep-a'), makeItem('remove-me'), makeItem('keep-b')],
+  };
+
+  const updated = VaultService.removeVaultItem(metadata, 'remove-me');
+  assert.deepEqual(updated.items.map((item) => item.id), ['keep-a', 'keep-b']);
+  assert.deepEqual(updated.items[0], metadata.items[0]);
+  assert.deepEqual(updated.items[1], metadata.items[2]);
+  assert.equal(updated.folder_path, metadata.folder_path);
+  assert.equal(metadata.items.length, 3);
+  assert.notEqual(updated.updated_at, metadata.updated_at);
 });
 
 test('VaultService.updateItemDraft sanitizes draft bounds and preserves completed status', () => {

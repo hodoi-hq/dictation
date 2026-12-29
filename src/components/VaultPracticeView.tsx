@@ -28,6 +28,7 @@ import { playSound, correctSoundOptions, incorrectSoundOptions, CorrectSoundName
 import { recordPracticeSession } from '../services/activityService';
 import type { HodoiSession } from '../services/hodoiAuth';
 import { enqueueActivity, flushActivityQueue, newCompletionId } from '../services/activitySync';
+import { useI18n } from '../i18n';
 
 interface VaultPracticeViewProps {
   practiceSet: PracticeSet;
@@ -79,6 +80,7 @@ const PracticeItemRow = React.memo<PracticeItemRowProps>(({
   onSelectItem,
   onRevealHint
 }) => {
+  const { t } = useI18n();
   const handleRevealClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     onRevealHint(index);
@@ -124,7 +126,7 @@ const PracticeItemRow = React.memo<PracticeItemRowProps>(({
                 ? 'filter blur-sm text-transparent bg-linear-to-r from-brand-text-dim to-brand-text bg-clip-text select-none'
                 : isCurrent ? 'text-white' : 'text-brand-text'
             }`}
-            title={isMasked ? 'Click eye icon to reveal' : displayText}
+            title={isMasked ? t('practice.clickEyeToReveal') : displayText}
           >
             {displayText}
           </span>
@@ -136,7 +138,7 @@ const PracticeItemRow = React.memo<PracticeItemRowProps>(({
             tabIndex={0}
             onKeyDown={handleRevealKeyDown}
             className="shrink-0 p-1 hover:bg-white/10 rounded-md text-brand-text-dim hover:text-white transition-colors cursor-pointer"
-            title="Reveal hint"
+            title={t('practice.revealHint')}
           >
             <EyeIcon className="w-4 h-4" />
           </span>
@@ -165,6 +167,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   focusMode,
   onToggleFocusMode
 }) => {
+  const { t } = useI18n();
   const videoId = vaultItem.youtube_video_id;
   const initialDraft = !startFresh
     && vaultItem.draft
@@ -984,7 +987,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         <div className="w-full max-w-xl rounded-2xl border border-white/[0.08] bg-white/[0.035] p-8 text-center space-y-5 shadow-2xl animate-pop-in">
           <div className="flex flex-col items-center gap-2">
             <TrophyIcon className="w-10 h-10 text-brand-warning" />
-            <h2 className="text-2xl font-bold text-white">Practice Complete!</h2>
+            <h2 className="text-2xl font-bold text-white">{t('practice.completeTitle')}</h2>
             <p className="text-brand-text-dim text-sm truncate max-w-full" title={practiceSet.name}>
               {vaultItem.title || vaultItem.id}
             </p>
@@ -992,24 +995,24 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           <div className="flex items-center justify-center gap-4 text-lg">
             <span className="text-brand-success font-bold text-4xl">{finalAccuracy.toFixed(1)}%</span>
             <span className="text-brand-text-dim">•</span>
-            <span className="text-brand-text">{correctCount}/{practiceSet.items.length} correct</span>
+            <span className="text-brand-text">{t('practice.correctCount', { correct: correctCount, total: practiceSet.items.length })}</span>
           </div>
 
           <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/[0.04] border border-white/[0.08]">
             {isCompleted ? (
               <>
                 <CheckCircleIcon className="w-5 h-5 text-brand-success" />
-                <span className="text-brand-success font-semibold text-sm">Item Completed!</span>
+                <span className="text-brand-success font-semibold text-sm">{t('practice.itemCompleted')}</span>
               </>
             ) : (
               <>
                 <ClockIcon className="w-5 h-5 text-brand-warning" />
                 <span className="text-brand-warning font-semibold text-sm">
-                  Need {vaultMetadata.completion_rules.accuracy_pct_threshold}% to complete
+                  {t('practice.needThresholdPct', { threshold: vaultMetadata.completion_rules.accuracy_pct_threshold })}
                 </span>
               </>
             )}
-            <span className="text-brand-text-dim text-xs ml-1">{hintsUsed} hints</span>
+            <span className="text-brand-text-dim text-xs ml-1">{t('practice.hintsCount', { count: hintsUsed })}</span>
           </div>
 
           <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -1017,13 +1020,13 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               onClick={handleSwitchToListen}
               className="px-6 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-semibold transition-colors text-white"
             >
-              Listen Only
+              {t('practice.listenOnly')}
             </button>
             <button onClick={handleStartOver} className="px-6 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors">
-              Practice Again
+              {t('vaultPanel.practiceAgain')}
             </button>
             <button onClick={handleLeavePractice} className="px-6 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-semibold transition-colors text-white">
-              Back to Vault
+              {t('practice.backToVault')}
             </button>
           </div>
         </div>
@@ -1047,7 +1050,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
       <button
         onClick={togglePlayPause}
         className="shrink-0 w-9 h-9 flex items-center justify-center bg-white text-black rounded-full hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-brand-accent"
-        aria-label={isPlaying ? 'Pause media' : 'Play media'}
+        aria-label={isPlaying ? t('practice.pauseMedia') : t('practice.playMedia')}
       >
         {isPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4 ml-0.5" />}
       </button>
@@ -1073,7 +1076,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         <button
           onClick={toggleMute}
           className="p-1.5 hover:bg-white/[0.06] rounded-full text-brand-text-dim hover:text-white transition-colors"
-          aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+          aria-label={isMuted || volume === 0 ? t('practice.unmute') : t('practice.mute')}
         >
           {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-5 h-5" /> : <SpeakerWaveIcon className="w-5 h-5" />}
         </button>
@@ -1085,7 +1088,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           value={volume}
           onChange={handleVolumeChange}
           className="w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
-          aria-label="Volume control"
+          aria-label={t('practice.volumeControl')}
         />
       </div>
     </div>
@@ -1104,7 +1107,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           onError={() => {
             const code = mediaRef.current?.error?.code;
             setMediaError(
-              `Could not decode audio file "${vaultItem.audio_file || 'audio'}" (media error ${code ?? 'unknown'}). If this is an .m4a file on Linux, install gstreamer1.0-libav.`
+              t('practice.mediaDecodeError', {
+                file: vaultItem.audio_file || 'audio',
+                code: code ?? t('practice.mediaErrorUnknown'),
+              })
             );
           }}
           className="hidden"
@@ -1124,7 +1130,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-brand-text-dim hover:text-white transition-colors shrink-0"
             >
               <ArrowLeftIcon className="w-4 h-4" />
-              Vault
+              {t('practice.backToVault')}
             </button>
             <h2 className="text-sm sm:text-base font-semibold text-white truncate" title={practiceSet.name}>
               {vaultItem.title || vaultItem.id}
@@ -1138,16 +1144,16 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             <button
               onClick={handleSwitchToListen}
               className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
-              title="Play continuously with synced lyrics"
+              title={t('practice.listenHintTitle')}
             >
-              Listen Only
+              {t('practice.listenOnly')}
             </button>
             {isVideoActive && (
               <button
                 onClick={() => setShowVideo(prev => !prev)}
                 className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
               >
-                {showVideo ? 'Hide Video' : 'Show Video'}
+                {showVideo ? t('practice.hideVideo') : t('practice.showVideo')}
               </button>
             )}
             {videoId && hasLocalAudio && (
@@ -1158,7 +1164,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     mediaMode === 'video' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
                   }`}
                 >
-                  Video
+                  {t('practice.video')}
                 </button>
                 <button
                   onClick={() => handleMediaModeChange('audio')}
@@ -1166,20 +1172,20 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     mediaMode === 'audio' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
                   }`}
                 >
-                  Audio
+                  {t('practice.audio')}
                 </button>
               </div>
             )}
             {videoId && !hasLocalAudio && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                YouTube Stream
+                {t('practice.youtubeStream')}
               </span>
             )}
 
             <div className="flex items-center gap-1.5">
-              <label htmlFor="playback-speed" className="sr-only">Playback Speed</label>
-              <span className="text-brand-text-dim text-xs">Speed</span>
+              <label htmlFor="playback-speed" className="sr-only">{t('practice.playbackSpeed')}</label>
+              <span className="text-brand-text-dim text-xs">{t('practice.speed')}</span>
               <select
                 id="playback-speed"
                 value={playbackSpeed}
@@ -1206,8 +1212,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                   ? 'bg-amber-500/15 text-brand-warning border-brand-warning/40'
                   : 'bg-white/[0.04] text-brand-text-dim border-white/[0.08] hover:border-white/20'
               }`}
-              title={mediaMode === 'video' ? 'Volume boost is available in Audio mode' : `Volume Boost: ${volumeBoost}x (click to cycle)`}
-              aria-label={mediaMode === 'video' ? 'Volume boost is available in Audio mode' : `Volume boost ${volumeBoost}x`}
+              title={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
+              aria-label={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
             >
               <SignalIcon className="w-3.5 h-3.5" />
               <span>{volumeBoost}x</span>
@@ -1217,15 +1223,15 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               <button
                 onClick={() => setShowAudioSettings(prev => !prev)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs bg-white/[0.04] text-brand-text-dim hover:text-white border border-white/[0.08] hover:border-white/20 transition-colors"
-                title="Audio settings"
+                title={t('practice.audioSettings')}
               >
-                <span>Settings</span>
+                <span>{t('practice.settings')}</span>
                 <ChevronDownIcon className={`w-3.5 h-3.5 transition-transform ${showAudioSettings ? 'rotate-180' : ''}`} />
               </button>
               {showAudioSettings && (
                 <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-2xl border border-white/[0.08] bg-brand-elevated p-4 shadow-2xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="correct-sound" className="text-xs text-brand-text-dim">Correct Sound</label>
+                    <label htmlFor="correct-sound" className="text-xs text-brand-text-dim">{t('practice.correctSound')}</label>
                     <div className="flex items-center gap-2">
                       <CheckIcon className="w-4 h-4 text-brand-success shrink-0" />
                       <select
@@ -1241,7 +1247,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="incorrect-sound" className="text-xs text-brand-text-dim">Incorrect Sound</label>
+                    <label htmlFor="incorrect-sound" className="text-xs text-brand-text-dim">{t('practice.incorrectSound')}</label>
                     <div className="flex items-center gap-2">
                       <XMarkIcon className="w-4 h-4 text-brand-error shrink-0" />
                       <select
@@ -1267,9 +1273,9 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                   ? 'bg-white/[0.10] border-white/15 text-white font-semibold'
                   : 'bg-white/[0.04] border-white/[0.08] text-brand-text-dim hover:text-white hover:border-white/20'
               }`}
-              title={focusMode ? 'Show sidebar' : 'Hide sidebar for distraction-free typing'}
+              title={focusMode ? t('nav.showSidebar') : t('nav.hideSidebarHint')}
             >
-              {focusMode ? 'Show Sidebar' : 'Zen Mode'}
+              {focusMode ? t('nav.showSidebar') : t('nav.zenMode')}
             </button>
           </div>
         </div>
@@ -1294,7 +1300,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                       onClick={() => handleMediaModeChange('audio')}
                       className="px-3 py-1.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-100 hover:bg-rose-500/30 text-xs font-semibold whitespace-nowrap"
                     >
-                      Switch to Audio Only (Offline)
+                      {t('practice.switchToAudioOffline')}
                     </button>
                   )}
                 </div>
@@ -1326,17 +1332,17 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           <div className="shrink-0 rounded-2xl bg-white/[0.035] border border-white/[0.07] p-4 space-y-3">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-sm text-brand-text-dim">
-                {isEnglishMode ? 'Listen and type what you hear:' : 'Listen and type the Hanzi:'}
+                {isEnglishMode ? t('practice.listenAndTypeEn') : t('practice.listenAndTypeZh')}
               </p>
               {hintText && (
                 <button
                   onClick={handleShowHint}
                   className="flex items-center gap-2 text-xs text-brand-text-dim hover:text-white transition-colors"
-                  title="Toggle Hint (Alt + /)"
+                  title={t('practice.toggleHintShortcut')}
                 >
                   {showHint ? <EyeSlashIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
                   <span>
-                    {showHint ? 'Hide' : 'Show'} {currentItem.translation ? (isEnglishMode ? 'Translation' : 'Vietnamese') : 'Hint'}
+                    {showHint ? t('practice.hide') : t('practice.showHint')} {currentItem.translation ? (isEnglishMode ? t('practice.translation') : t('practice.vietnamese')) : t('practice.hint')}
                   </span>
                   {hintsUsed > 0 && <span className="text-xs bg-amber-500/20 text-brand-warning px-2 py-0.5 rounded-full">{hintsUsed}</span>}
                 </button>
@@ -1347,7 +1353,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               ref={textareaRef}
               value={userInput}
               onChange={(e) => setUserInput(e.target.value)}
-              placeholder={isEnglishMode ? 'Type English dictation here...' : 'Type Chinese dictation here...'}
+              placeholder={isEnglishMode ? t('practice.placeholderEn') : t('practice.placeholderZh')}
               disabled={isCorrect || showAnswer}
               rows={2}
               className={`w-full bg-black/50 border rounded-xl px-3.5 py-2.5 text-base sm:text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-none transition-all duration-200 ${textareaBorderClass} disabled:opacity-60 disabled:cursor-not-allowed`}
@@ -1357,21 +1363,21 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               {!diff ? (
                 showHint && hintText ? (
                   <div className="space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-brand-warning">Hint</div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-brand-warning">{t('practice.hint')}</div>
                     <div className="text-base sm:text-lg font-semibold text-white">{hintText}</div>
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-brand-text-dim font-mono">
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Enter</kbd> Check</span>
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> Replay</span>
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> Seek ±1s</span>
-                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+/</kbd> Hint</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Enter</kbd> {t('practice.shortcutCheck')}</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> {t('practice.shortcutReplay')}</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> {t('practice.shortcutSeek')}</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+/</kbd> {t('practice.shortcutHint')}</span>
                   </div>
                 )
               ) : isCorrect ? (
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold uppercase tracking-wider text-brand-success">✓ Correct</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-brand-success">✓ {t('practice.correct')}</span>
                     {!isEnglishMode && (currentItem.reading || currentItem.translation) && (
                       <span className="text-xs text-brand-text-dim font-mono truncate">
                         {[currentItem.reading, currentItem.translation].filter(Boolean).join(' · ')}
@@ -1389,7 +1395,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                     onClick={handleShowAnswer}
                     className="shrink-0 px-3 py-1.5 rounded-full bg-white text-black text-xs font-semibold hover:bg-neutral-200 transition-colors"
                   >
-                    Show Answer
+                    {t('practice.showAnswer')}
                   </button>
                 </div>
               ) : (
@@ -1400,7 +1406,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                       onClick={() => setShowAnswer(false)}
                       className="shrink-0 px-2.5 py-1 rounded-full border border-white/10 bg-white/[0.06] text-[11px] font-semibold text-brand-text-dim hover:text-white transition-colors"
                     >
-                      Hide
+                      {t('practice.hide')}
                     </button>
                   </div>
                   <DiffDisplay diff={diff} compact />
@@ -1416,17 +1422,17 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs text-brand-text-dim">
                 {isCorrect || showAnswer
-                  ? 'Press Enter for next line'
+                  ? t('practice.pressEnterNext')
                   : diff && !isCorrect
-                  ? 'Edit your answer and press Enter to retry'
-                  : 'Alt+R to replay'}
+                  ? t('practice.editAndRetry')
+                  : t('practice.altRReplay')}
               </span>
               {isCorrect || showAnswer ? (
                 <button
                   onClick={handleNext}
                   className="px-8 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors"
                 >
-                  {currentIndex === practiceSet.items.length - 1 ? 'Finish' : 'Next'}
+                  {currentIndex === practiceSet.items.length - 1 ? t('common.finish') : t('common.next')}
                 </button>
               ) : (
                 <button
@@ -1437,9 +1443,9 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                   {isChecking ? (
                     <span className="flex items-center justify-center gap-2">
                       <SpinnerIcon className="w-5 h-5" />
-                      <span>Checking...</span>
+                      <span>{t('practice.checking')}</span>
                     </span>
-                  ) : 'Check Answer'}
+                  ) : t('practice.checkAnswer')}
                 </button>
               )}
             </div>
@@ -1455,15 +1461,15 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         <div className="lg:col-span-4 xl:col-span-3 min-w-0 lg:min-h-0 flex flex-col">
           <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] flex-1 min-h-0 flex flex-col overflow-hidden max-h-[24rem] lg:max-h-none">
             <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.06]">
-              <h3 className="text-sm font-semibold text-white">Practice Items</h3>
+              <h3 className="text-sm font-semibold text-white">{t('practice.practiceItems')}</h3>
               <div className="flex items-center gap-2">
                 {(currentIndex > 0 || answeredCorrectly.size > 0) && (
                   <button
                     onClick={handleStartOver}
                     className="px-2 py-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-[11px] font-medium text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
-                    title="Restart from block 1"
+                    title={t('practice.restartTitle')}
                   >
-                    Restart
+                    {t('common.restart')}
                   </button>
                 )}
                 <span className="text-xs font-mono text-brand-text-dim tabular-nums">

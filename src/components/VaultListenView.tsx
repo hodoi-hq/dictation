@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeSet, VaultMetadata, VaultItem } from '../types';
 import YoutubeDictationPlayer, { type YoutubeDictationPlayerHandle } from './YoutubeDictationPlayer';
 import FullAudioLyricsView from './FullAudioLyricsView';
+import { useI18n } from '../i18n';
 import { MusicalNoteIcon } from './icons';
 
 interface VaultListenViewProps {
@@ -25,6 +26,7 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   focusMode,
   onToggleFocusMode,
 }) => {
+  const { t } = useI18n();
   const videoId = vaultItem.youtube_video_id;
   const hasLocalAudio = Boolean(mediaUrl);
   const fallbackDuration = practiceSet.items[practiceSet.items.length - 1]?.endTime || 0;
@@ -182,12 +184,12 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
     if (media.paused) {
       media.play().catch((e) => {
         console.error('Media playback failed:', e);
-        setMediaError('Could not play audio.');
+        setMediaError(t('practice.mediaPlayError'));
       });
     } else {
       media.pause();
     }
-  }, [mediaMode, isPlaying, ytReady]);
+  }, [mediaMode, isPlaying, ytReady, t]);
 
   const handleSeek = useCallback((time: number) => {
     if (mediaMode === 'video') {
@@ -390,7 +392,10 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
           onError={() => {
             const code = mediaRef.current?.error?.code;
             setMediaError(
-              `Could not decode audio file "${vaultItem.audio_file || 'audio'}" (media error ${code ?? 'unknown'}). If this is an .m4a file on Linux, install gstreamer1.0-libav.`
+              t('practice.mediaDecodeError', {
+                file: vaultItem.audio_file || 'audio',
+                code: code ?? t('practice.mediaErrorUnknown'),
+              })
             );
           }}
           className="hidden"

@@ -74,6 +74,7 @@ export interface VaultItem {
   audio_file: string | null;
   subtitle_file: string;
   youtube_video_id?: string;
+  url_youtube?: string;
   last_practiced: string | null;
   status: VaultItemStatus;
   progress: VaultProgress;

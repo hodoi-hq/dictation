@@ -2,7 +2,18 @@ import React, { useEffect, useState } from 'react';
 import type { VaultMetadata } from '../types';
 import type { HodoiSession } from '../services/hodoiAuth';
 import { VaultService } from '../services/vaultService';
-import { Bars3Icon, FolderOpenIcon, MoonIcon, PlusIcon, SunIcon, UserCircleIcon, XMarkIcon } from './icons';
+import { useI18n } from '../i18n';
+import {
+  Bars3Icon,
+  BookOpenIcon,
+  Cog6ToothIcon,
+  FolderOpenIcon,
+  MoonIcon,
+  PlusIcon,
+  SunIcon,
+  UserCircleIcon,
+  XMarkIcon,
+} from './icons';
 
 export interface RecentVault {
   folderPath: string;
@@ -19,7 +30,11 @@ interface AppShellProps {
   onOpenFolder: () => void;
   activeView: string;
   onManageVaults: () => void;
+  onGuides: () => void;
+  onSettings: () => void;
   onAccount: () => void;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
   children: React.ReactNode;
@@ -34,38 +49,25 @@ const AppShell: React.FC<AppShellProps> = ({
   onOpenFolder,
   activeView,
   onManageVaults,
+  onGuides,
+  onSettings,
   onAccount,
+  theme,
+  onToggleTheme,
   focusMode,
   onToggleFocusMode,
   children,
 }) => {
+  const { t } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    try {
-      return localStorage.getItem('dictation-theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('dictation-theme', theme);
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-  }, [theme]);
-
-  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   const ThemeToggleButton = (
     <button
       type="button"
-      onClick={toggleTheme}
+      onClick={onToggleTheme}
       className="p-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
-      title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-      aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark')}
+      aria-label={theme === 'dark' ? t('theme.switchToLight') : t('theme.switchToDark')}
     >
       {theme === 'dark' ? <SunIcon className="w-4 h-4" /> : <MoonIcon className="w-4 h-4" />}
     </button>
@@ -128,7 +130,7 @@ const AppShell: React.FC<AppShellProps> = ({
               type="button"
               onClick={() => setMobileOpen(false)}
               className="lg:hidden p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
-              aria-label="Close navigation"
+              aria-label={t('nav.closeNavigation')}
             >
               <XMarkIcon className="w-4 h-4" />
             </button>
@@ -146,7 +148,29 @@ const AppShell: React.FC<AppShellProps> = ({
               className={navItemClass(activeView === 'vault_library')}
             >
               <FolderOpenIcon className="w-4 h-4 shrink-0" />
-              Manage Vaults
+              {t('nav.manageVaults')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onGuides();
+                setMobileOpen(false);
+              }}
+              className={navItemClass(activeView === 'guides')}
+            >
+              <BookOpenIcon className="w-4 h-4 shrink-0" />
+              {t('nav.guides')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSettings();
+                setMobileOpen(false);
+              }}
+              className={navItemClass(activeView === 'settings')}
+            >
+              <Cog6ToothIcon className="w-4 h-4 shrink-0" />
+              {t('nav.settings')}
             </button>
             <button
               type="button"
@@ -157,17 +181,17 @@ const AppShell: React.FC<AppShellProps> = ({
               className={navItemClass(activeView === 'account')}
             >
               <UserCircleIcon className="w-4 h-4 shrink-0" />
-              Account
+              {t('nav.account')}
               <span className="ml-auto flex items-center">
                 {pendingCount > 0 ? (
                   <span className="min-w-[1.25rem] rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-center text-[10px] font-semibold text-brand-accent tabular-nums">
                     {pendingCount}
                   </span>
                 ) : session ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-success" aria-label="Connected" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-success" aria-label={t('nav.connected')} />
                 ) : (
                   <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-brand-text-dim">
-                    Guest
+                    {t('nav.guest')}
                   </span>
                 )}
               </span>
@@ -177,13 +201,13 @@ const AppShell: React.FC<AppShellProps> = ({
           <div className="border-t border-white/[0.06] pt-4">
             <div className="flex items-center justify-between px-2 mb-2">
               <h2 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-text-dim">
-                Your Vaults
+                {t('nav.yourVaults')}
               </h2>
               <span className="text-[10px] text-brand-text-dim tabular-nums">{vaults.length}</span>
             </div>
             <div className="space-y-1">
               {vaults.length === 0 && (
-                <p className="px-2 py-2 text-xs text-brand-text-dim">No vaults yet</p>
+                <p className="px-2 py-2 text-xs text-brand-text-dim">{t('nav.noVaultsYet')}</p>
               )}
               {vaults.map((vault) => {
                 const counts = getCounts(vault);
@@ -230,7 +254,7 @@ const AppShell: React.FC<AppShellProps> = ({
               className="mt-2 w-full flex items-center gap-2 px-2.5 py-2 rounded-xl border border-white/[0.08] bg-white/[0.03] text-xs text-brand-text-dim hover:text-white hover:bg-white/[0.06] transition-colors"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              Open Folder
+              {t('nav.openFolder')}
             </button>
           </div>
         </nav>
@@ -253,14 +277,14 @@ const AppShell: React.FC<AppShellProps> = ({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-white">
-                {session ? session.displayName : 'Local Guest'}
+                {session ? session.displayName : t('nav.localGuest')}
               </span>
               <span className="block truncate text-[11px] text-brand-text-dim">
                 {session
                   ? session.mode === 'connect'
-                    ? 'HODOI Connected'
-                    : 'Local rehearsal'
-                  : 'Link HODOI account'}
+                    ? t('nav.connected')
+                    : t('nav.localRehearsal')
+                  : t('nav.linkHodoiAccount')}
               </span>
             </span>
           </button>
@@ -274,7 +298,7 @@ const AppShell: React.FC<AppShellProps> = ({
               type="button"
               onClick={() => setMobileOpen(true)}
               className="p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
-              aria-label="Open navigation"
+              aria-label={t('nav.openNavigation')}
             >
               <Bars3Icon className="w-5 h-5" />
             </button>
@@ -290,7 +314,7 @@ const AppShell: React.FC<AppShellProps> = ({
               onClick={onToggleFocusMode}
               className="px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-xs text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
             >
-              Show Sidebar
+              {t('nav.showSidebar')}
             </button>
             {ThemeToggleButton}
           </div>

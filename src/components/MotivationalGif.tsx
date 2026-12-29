@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { getYouTubeUrlInfo } from '../services/youtubeService';
+import { useI18n } from '../i18n';
 
 interface YoutubeEmbedProps {
   youtubeUrl: string;
@@ -8,13 +9,14 @@ interface YoutubeEmbedProps {
 }
 
 const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall }) => {
+  const { t } = useI18n();
   const urlInfo = useMemo(() => getYouTubeUrlInfo(youtubeUrl), [youtubeUrl]);
 
   if (!urlInfo) {
     if (youtubeUrl) {
       return (
         <div className="bg-black/40 p-3 rounded-xl text-center">
-          <p className="text-brand-error text-sm">Invalid YouTube URL provided. Please check the link.</p>
+          <p className="text-brand-error text-sm">{t('motivational.invalidUrl')}</p>
         </div>
       );
     }
@@ -42,7 +44,7 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall }) => {
     <div className={`transition-all duration-500 ease-in-out ${containerClasses}`}>
       <iframe
         src={src}
-        title="Motivational video"
+        title={t('motivational.iframeTitle')}
         allow="autoplay; encrypted-media; picture-in-picture"
         allowFullScreen
         className="w-full h-full rounded-xl shadow-lg border border-white/[0.08]"

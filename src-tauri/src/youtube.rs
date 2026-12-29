@@ -13,9 +13,11 @@ const NO_CAPTIONS_ERROR: &str = "This YouTube video has no English or Chinese su
 pub struct YoutubeImportResult {
     pub id: String,
     pub video_id: String,
+    pub url_youtube: String,
     pub title: String,
     pub subtitle_file: String,
     pub language: String,
+    pub translated_language: Option<String>,
     pub subtitle_source: String,
 }
 
@@ -154,10 +156,10 @@ fn is_auto_track(track: &Value) -> bool {
 }
 
 fn language_codes(language: &str) -> &'static [&'static str] {
-    if language == "zh" {
-        &["zh-Hans", "zh-CN", "zh", "zh-Hant", "zh-TW"]
-    } else {
-        &["en", "en-US", "en-GB", "en-orig"]
+    match language {
+        "zh" => &["zh-Hans", "zh-CN", "zh", "zh-Hant", "zh-TW"],
+        "vi" => &["vi", "vi-VN"],
+        _ => &["en", "en-US", "en-GB", "en-orig"],
     }
 }
 
@@ -173,9 +175,24 @@ fn track_language_rank(code: &str, language: &str) -> Option<usize> {
     let matches_prefix = if language == "zh" {
         lowered.starts_with("zh")
     } else {
-        lowered.starts_with("en-")
+        lowered.starts_with(&format!("{language}-"))
     };
     matches_prefix.then_some(codes.len())
+}
+
+fn normalize_translate_lang(value: &str) -> Option<&'static str> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "vi" => Some("vi"),
+        "en" => Some("en"),
+        "zh" => Some("zh"),
+        _ => None,
+    }
+}
+
+fn build_translated_url(base_url: &str, tlang: &str) -> Option<String> {
+    let mut url = Url::parse(base_url).ok()?;
+    url.query_pairs_mut().append_pair("tlang", tlang);
+    Some(url.to_string())
 }
 
 fn pick_track(tracks: &[Value], language: &str, auto: bool) -> Option<SelectedTrack> {
@@ -430,7 +447,7 @@ fn find_closing_tag(haystack: &str, lowercase_marker: &str) -> Option<usize> {
     haystack.to_ascii_lowercase().find(lowercase_marker)
 }
 
-fn timedtext_xml_to_clean_srt(raw: &str) -> Result<String, String> {
+fn timedtext_xml_to_clean_cues(raw: &str) -> Result<Vec<RawCleanCue>, String> {
     let mut xml_cues: Vec<XmlCue> = Vec::new();
     let mut rest = raw;
 
@@ -519,15 +536,21 @@ fn timedtext_xml_to_clean_srt(raw: &str) -> Result<String, String> {
         });
     }
 
-    format_cues_to_srt(&cues)
+    Ok(cues)
 }
 
-fn caption_body_to_clean_srt(raw: &str) -> Result<String, String> {
+fn caption_body_to_cues(raw: &str) -> Result<Vec<RawCleanCue>, String> {
     let trimmed = raw.trim_start_matches('\u{feff}').trim_start();
     if trimmed.starts_with("WEBVTT") {
-        return vtt_to_clean_srt(raw);
+        vtt_to_clean_cues(raw)
+    } else {
+        timedtext_xml_to_clean_cues(trimmed)
     }
-    timedtext_xml_to_clean_srt(trimmed)
+}
+
+#[cfg(test)]
+fn caption_body_to_clean_srt(raw: &str) -> Result<String, String> {
+    format_cues_to_srt(&caption_body_to_cues(raw)?)
 }
 
 fn clean_subtitle_line(line: &str) -> String {
@@ -634,13 +657,13 @@ fn format_cues_to_srt(cues: &[RawCleanCue]) -> Result<String, String> {
             index + 1,
             format_srt_time(cue.start),
             format_srt_time(cue.end),
-            cue.lines.join(" ")
+            cue.lines.join("\n")
         ));
     }
     Ok(output)
 }
 
-fn vtt_to_clean_srt(raw: &str) -> Result<String, String> {
+fn vtt_to_clean_cues(raw: &str) -> Result<Vec<RawCleanCue>, String> {
     let normalized = raw
         .trim_start_matches('\u{feff}')
         .replace("\r\n", "\n")
@@ -751,7 +774,79 @@ fn vtt_to_clean_srt(raw: &str) -> Result<String, String> {
         });
     }
 
-    format_cues_to_srt(&cleaned)
+    if cleaned.is_empty() {
+        return Err("No valid subtitle cues found in the subtitle file.".to_string());
+    }
+    Ok(cleaned
+        .into_iter()
+        .map(|cue| RawCleanCue {
+            start: cue.start,
+            end: cue.end,
+            lines: vec![cue.lines.join(" ")],
+        })
+        .collect())
+}
+
+#[cfg(test)]
+fn vtt_to_clean_srt(raw: &str) -> Result<String, String> {
+    format_cues_to_srt(&vtt_to_clean_cues(raw)?)
+}
+
+fn merge_translated_cues(
+    primary: &[RawCleanCue],
+    translated: &[RawCleanCue],
+) -> Vec<RawCleanCue> {
+    primary
+        .iter()
+        .map(|p| {
+            let primary_text = p.lines.join(" ");
+            let mut matched: Vec<&RawCleanCue> = translated
+                .iter()
+                .filter(|t| {
+                    let overlap = p.end.min(t.end).saturating_sub(p.start.max(t.start));
+                    if overlap == 0 {
+                        return false;
+                    }
+                    let duration = t.end.saturating_sub(t.start);
+                    duration == 0 || overlap * 10 >= duration * 3
+                })
+                .collect();
+
+            if matched.is_empty() {
+                if let Some(best) = translated
+                    .iter()
+                    .filter(|t| p.end.min(t.end).saturating_sub(p.start.max(t.start)) > 0)
+                    .max_by_key(|t| p.end.min(t.end).saturating_sub(p.start.max(t.start)))
+                {
+                    matched.push(best);
+                } else if let Some(nearest) = translated
+                    .iter()
+                    .filter(|t| t.start.abs_diff(p.start) <= 500)
+                    .min_by_key(|t| t.start.abs_diff(p.start))
+                {
+                    matched.push(nearest);
+                }
+            }
+
+            let mut parts: Vec<String> = Vec::new();
+            for t in matched {
+                let text = t.lines.join(" ");
+                if !text.is_empty() && !parts.contains(&text) {
+                    parts.push(text);
+                }
+            }
+            let trans_text = parts.join(" ");
+            let mut lines = vec![primary_text.clone()];
+            if !trans_text.is_empty() && trans_text != primary_text {
+                lines.push(trans_text);
+            }
+            RawCleanCue {
+                start: p.start,
+                end: p.end,
+                lines,
+            }
+        })
+        .collect()
 }
 
 fn emit_progress(window: &Window, stage: &str, message: impl Into<String>) {
@@ -767,6 +862,7 @@ pub async fn import_youtube_to_vault(
     url: String,
     vault_dir: String,
     lang_pref: String,
+    translate_lang: Option<String>,
 ) -> Result<YoutubeImportResult, String> {
     let video_id = extract_youtube_video_id(&url).ok_or_else(|| {
         "Invalid YouTube video URL. Please paste a single YouTube video link.".to_string()
@@ -879,7 +975,55 @@ pub async fn import_youtube_to_vault(
     }
 
     emit_progress(&window, "normalizing_subtitles", "Normalizing subtitles...");
-    let clean_srt = caption_body_to_clean_srt(&raw_captions)?;
+    let mut primary_cues = caption_body_to_cues(&raw_captions)?;
+    let mut translated_language: Option<String> = None;
+    let requested_translation = translate_lang
+        .as_deref()
+        .and_then(normalize_translate_lang)
+        .filter(|lang| {
+            !(*lang == "en" && selected.dictation_language == "english"
+                || *lang == "zh" && selected.dictation_language == "chinese")
+        });
+
+    if let Some(lang) = requested_translation {
+        let translated_url = pick_track(tracks, lang, false)
+            .or_else(|| pick_track(tracks, lang, true))
+            .map(|track| track.base_url)
+            .or_else(|| {
+                let is_translatable = tracks.iter().any(|track| {
+                    track.get("baseUrl").and_then(Value::as_str) == Some(selected.base_url.as_str())
+                        && track.get("isTranslatable").and_then(Value::as_bool) == Some(true)
+                });
+                if !is_translatable {
+                    return None;
+                }
+                let tlang = if lang == "zh" { "zh-Hans" } else { lang };
+                build_translated_url(&selected.base_url, tlang)
+            });
+
+        if let Some(translated_url) = translated_url {
+            if let Ok(response) = client
+                .get(&translated_url)
+                .header("User-Agent", ANDROID_USER_AGENT)
+                .send()
+                .await
+            {
+                if response.status().is_success() {
+                    if let Ok(raw_translation) = response.text().await {
+                        if let Ok(translated_cues) = caption_body_to_cues(&raw_translation) {
+                            let merged = merge_translated_cues(&primary_cues, &translated_cues);
+                            if merged.iter().any(|cue| cue.lines.len() > 1) {
+                                primary_cues = merged;
+                                translated_language = Some(lang.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let clean_srt = format_cues_to_srt(&primary_cues)?;
     let slug = sanitize_slug(&title, &video_id);
     let subtitle_file = format!("{slug}.srt");
     let subtitle_dest = vault_path.join(&subtitle_file);
@@ -895,12 +1039,55 @@ pub async fn import_youtube_to_vault(
 
     Ok(YoutubeImportResult {
         id: slug,
-        video_id,
+        video_id: video_id.clone(),
+        url_youtube: format!("https://www.youtube.com/watch?v={video_id}"),
         title,
         subtitle_file,
         language: selected.dictation_language,
+        translated_language,
         subtitle_source: if selected.is_auto { "auto" } else { "manual" }.to_string(),
     })
+}
+
+fn validate_relative_filename(name: &str) -> Result<&str, String> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name == "meta_vault.json"
+        || name.contains('/')
+        || name.contains('\\')
+        || name.chars().any(char::is_control)
+    {
+        return Err(format!("Invalid filename: {name}"));
+    }
+    Ok(name)
+}
+
+#[tauri::command]
+pub fn delete_vault_item_files(
+    vault_dir: String,
+    filenames: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let vault_path = PathBuf::from(&vault_dir);
+    let vault_meta = std::fs::metadata(&vault_path)
+        .map_err(|e| format!("Vault folder is not accessible: {e}"))?;
+    if !vault_meta.is_dir() {
+        return Err(format!("Vault path is not a directory: {vault_dir}"));
+    }
+
+    let mut deleted = Vec::new();
+    for name in filenames {
+        let clean = validate_relative_filename(&name)?;
+        let path = vault_path.join(clean);
+        if path.is_file() {
+            match std::fs::remove_file(&path) {
+                Ok(()) => deleted.push(clean.to_string()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("Failed to delete {clean}: {error}")),
+            }
+        }
+    }
+    Ok(deleted)
 }
 
 #[cfg(test)]
@@ -1120,6 +1307,97 @@ a test
             srt,
             "1\n00:00:00,000 --> 00:00:02,000\nhello world\n\n2\n00:00:02,000 --> 00:00:04,000\nthis is\n\n3\n00:00:04,000 --> 00:00:09,000\na test\n\n"
         );
+    }
+
+    #[test]
+    fn builds_translated_caption_urls() {
+        assert_eq!(
+            build_translated_url(
+                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en",
+                "vi"
+            ),
+            Some(
+                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&tlang=vi"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            build_translated_url(
+                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en",
+                "zh-Hans"
+            ),
+            Some(
+                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&tlang=zh-Hans"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn merges_translated_cues_into_two_line_blocks() {
+        let english = vec![
+            RawCleanCue {
+                start: 0,
+                end: 2000,
+                lines: vec!["Hello".to_string()],
+            },
+            RawCleanCue {
+                start: 2000,
+                end: 4000,
+                lines: vec!["World".to_string()],
+            },
+        ];
+        let vietnamese = vec![
+            RawCleanCue {
+                start: 0,
+                end: 2000,
+                lines: vec!["Xin chào".to_string()],
+            },
+            RawCleanCue {
+                start: 2000,
+                end: 4000,
+                lines: vec!["Thế giới".to_string()],
+            },
+        ];
+        let merged = merge_translated_cues(&english, &vietnamese);
+        assert_eq!(
+            format_cues_to_srt(&merged).unwrap(),
+            "1\n00:00:00,000 --> 00:00:02,000\nHello\nXin chào\n\n2\n00:00:02,000 --> 00:00:04,000\nWorld\nThế giới\n\n"
+        );
+
+        let chinese = vec![RawCleanCue {
+            start: 0,
+            end: 2000,
+            lines: vec!["你好".to_string()],
+        }];
+        let english_translation = vec![RawCleanCue {
+            start: 0,
+            end: 2000,
+            lines: vec!["Hello".to_string()],
+        }];
+        assert_eq!(
+            format_cues_to_srt(&merge_translated_cues(&chinese, &english_translation)).unwrap(),
+            "1\n00:00:00,000 --> 00:00:02,000\n你好\nHello\n\n"
+        );
+
+        let fallback = merge_translated_cues(&english, &[]);
+        assert!(fallback.iter().all(|cue| cue.lines.len() == 1));
+        assert_eq!(
+            format_cues_to_srt(&fallback).unwrap(),
+            "1\n00:00:00,000 --> 00:00:02,000\nHello\n\n2\n00:00:02,000 --> 00:00:04,000\nWorld\n\n"
+        );
+    }
+
+    #[test]
+    fn validates_relative_filenames() {
+        assert_eq!(validate_relative_filename("lesson-01.srt").unwrap(), "lesson-01.srt");
+        assert_eq!(validate_relative_filename("01-01.mp3").unwrap(), "01-01.mp3");
+        for invalid in ["", ".", "..", "../secret", "sub/file.srt", "meta_vault.json", "a\\b"] {
+            assert!(
+                validate_relative_filename(invalid).is_err(),
+                "expected invalid filename: {invalid:?}"
+            );
+        }
     }
 
     #[test]

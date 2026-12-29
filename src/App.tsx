@@ -8,12 +8,21 @@ import VaultListenView from './components/VaultListenView';
 import CatHeatmap from './components/CatHeatmap';
 import AppShell, { type RecentVault } from './components/AppShell';
 import AccountView from './components/AccountView';
+import GuidesView from './components/GuidesView';
+import SettingsView from './components/SettingsView';
 import { VaultService, type VaultHandle } from './services/vaultService';
 import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
 import { isTauri } from './services/runtime';
+import { useI18n } from './i18n';
 
-type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice' | 'vault_listen' | 'account';
+type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice' | 'vault_listen' | 'guides' | 'settings' | 'account';
+
+const LANGUAGE_CHOICES = [
+  { value: 'vi' as const, labelKey: 'lang.vietnamese' as const, subtitleKey: 'lang.vietnameseSubtitle' as const },
+  { value: 'en' as const, labelKey: 'lang.english' as const, subtitleKey: 'lang.englishSubtitle' as const },
+  { value: 'zh' as const, labelKey: 'lang.chinese' as const, subtitleKey: 'lang.chineseSubtitle' as const },
+];
 
 const getInitialView = (): AppView => {
   if (typeof window === 'undefined') return 'onboarding';
@@ -23,6 +32,14 @@ const getInitialView = (): AppView => {
 };
 
 const App: React.FC = () => {
+  const { hasSelectedLang, lang, setLang, t } = useI18n();
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('dictation-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [view, setView] = useState<AppView>(getInitialView);
   const [practiceSet, setPracticeSet] = useState<PracticeSet | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
@@ -46,6 +63,15 @@ const App: React.FC = () => {
   const refreshPendingCount = useCallback(() => {
     setPendingCount(getPendingActivityCount());
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('dictation-theme', theme);
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }, [theme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,7 +187,7 @@ const App: React.FC = () => {
       if (folder) setOnboardingParent(folder);
     } catch (error) {
       console.error('Failed to pick parent folder:', error);
-      setOnboardingError(error instanceof Error ? error.message : 'Failed to select parent folder.');
+      setOnboardingError(error instanceof Error ? error.message : t('onboarding.selectParentFailed'));
     }
   };
 
@@ -176,7 +202,7 @@ const App: React.FC = () => {
       setOnboardingParent('');
       handleVaultSelected(metadata, handle);
     } catch (error) {
-      setOnboardingError(error instanceof Error ? error.message : 'Failed to create vault.');
+      setOnboardingError(error instanceof Error ? error.message : t('onboarding.createFailed'));
     } finally {
       setOnboardingBusy(false);
     }
@@ -207,6 +233,44 @@ const App: React.FC = () => {
   const hasRecentVaults = recentVaults.length > 0;
   const activeVaultItem = (vaultItem && vaultMetadata?.items.find((entry) => entry.id === vaultItem.id)) || vaultItem;
 
+  if (!hasSelectedLang) {
+    return (
+      <div className="h-screen w-screen overflow-hidden bg-brand-primary text-brand-text studio-backdrop flex items-center justify-center p-6">
+        <div className="w-full max-w-2xl rounded-2xl border border-white/[0.07] bg-white/[0.035] p-8 space-y-6 shadow-2xl">
+          <div className="text-center space-y-3">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center font-black text-xl">
+              H
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              {t('lang.chooseLanguageTitle')}
+            </h1>
+            <p className="text-sm text-brand-text-dim">{t('lang.chooseLanguageSubtitle')}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {LANGUAGE_CHOICES.map((choice) => {
+              const active = lang === choice.value;
+              return (
+                <button
+                  key={choice.value}
+                  type="button"
+                  onClick={() => setLang(choice.value)}
+                  className={`rounded-2xl border p-5 text-center transition-colors ${
+                    active
+                      ? 'border-brand-accent/70 bg-brand-accent/10'
+                      : 'border-white/[0.08] bg-white/[0.03] hover:border-white/[0.18] hover:bg-white/[0.07]'
+                  }`}
+                >
+                  <span className="block text-lg font-bold text-white">{t(choice.labelKey)}</span>
+                  <span className="mt-1 block text-xs text-brand-text-dim">{t(choice.subtitleKey)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <AppShell
       session={session}
@@ -224,9 +288,17 @@ const App: React.FC = () => {
         setView(hasRecentVaults ? 'vault_library' : 'onboarding');
         setHeatmapKey(prev => prev + 1);
       }}
+      onGuides={() => {
+        setView('guides');
+      }}
+      onSettings={() => {
+        setView('settings');
+      }}
       onAccount={() => {
         setView('account');
       }}
+      theme={theme}
+      onToggleTheme={() => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'))}
       focusMode={focusMode}
       onToggleFocusMode={() => setFocusMode(prev => !prev)}
     >
@@ -237,10 +309,8 @@ const App: React.FC = () => {
               <div className="mx-auto w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center font-black text-xl">
                 H
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Create Your First Vault</h1>
-              <p className="text-brand-text-dim text-sm">
-                Vaults are local folders that hold your audio/subtitle pairs and progress.
-              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">{t('onboarding.createFirstVault')}</h1>
+              <p className="text-brand-text-dim text-sm">{t('onboarding.subtitle')}</p>
             </div>
 
             {isTauri() ? (
@@ -248,29 +318,29 @@ const App: React.FC = () => {
                 <div className="space-y-4">
                   <div className="space-y-1.5">
                     <label htmlFor="onboarding-vault-name" className="block text-sm font-medium text-brand-text">
-                      Vault Name
+                      {t('onboarding.vaultName')}
                     </label>
                     <input
                       id="onboarding-vault-name"
                       type="text"
                       value={onboardingName}
                       onChange={(e) => setOnboardingName(e.target.value)}
-                      placeholder="e.g. English Listening, BBC 6 Minute..."
+                      placeholder={t('onboarding.vaultNamePlaceholder')}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-white placeholder:text-brand-text-dim focus:outline-none focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <span className="block text-sm font-medium text-brand-text">Parent Folder</span>
+                    <span className="block text-sm font-medium text-brand-text">{t('onboarding.parentFolder')}</span>
                     <div className="flex items-center gap-2">
                       <div className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-sm text-brand-text-dim font-mono truncate">
-                        {onboardingParent || 'No folder selected'}
+                        {onboardingParent || t('onboarding.noFolderSelected')}
                       </div>
                       <button
                         type="button"
                         onClick={handleChooseParentFolder}
                         className="px-4 py-2.5 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm font-semibold text-white transition-colors shrink-0"
                       >
-                        Choose Folder
+                        {t('onboarding.chooseFolder')}
                       </button>
                     </div>
                   </div>
@@ -281,7 +351,7 @@ const App: React.FC = () => {
                   disabled={onboardingBusy || !onboardingName.trim() || !onboardingParent}
                   className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
-                  {onboardingBusy ? 'Creating...' : 'Create Empty Vault'}
+                  {onboardingBusy ? t('onboarding.creating') : t('onboarding.createEmptyVault')}
                 </button>
                 {onboardingError && (
                   <p className="text-sm text-brand-error">{onboardingError}</p>
@@ -292,7 +362,7 @@ const App: React.FC = () => {
                     onClick={() => setView('vault_selector')}
                     className="w-full px-6 py-3 bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white font-semibold rounded-full transition-colors"
                   >
-                    Open Existing Folder Instead
+                    {t('onboarding.openExistingInstead')}
                   </button>
                 </div>
               </>
@@ -303,7 +373,7 @@ const App: React.FC = () => {
                   onClick={() => setView('vault_selector')}
                   className="w-full px-6 py-3 bg-white text-black font-semibold rounded-full hover:bg-neutral-200 transition-colors"
                 >
-                  Open / Create Folder as Vault
+                  {t('onboarding.openCreateFolder')}
                 </button>
                 {onboardingError && (
                   <p className="text-sm text-brand-error">{onboardingError}</p>
@@ -317,8 +387,8 @@ const App: React.FC = () => {
       {view === 'vault_library' && (
         <div className="space-y-6">
           <header>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Manage Vaults</h1>
-            <p className="mt-1 text-sm text-brand-text-dim">Open, create, or remove vaults on your computer.</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">{t('nav.manageVaults')}</h1>
+            <p className="mt-1 text-sm text-brand-text-dim">{t('vaultLibrary.subtitle')}</p>
           </header>
           <CatHeatmap key={heatmapKey} />
           <VaultLibrary
@@ -333,8 +403,8 @@ const App: React.FC = () => {
       {view === 'vault_selector' && (
         <div className="space-y-6">
           <header>
-            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Create New Vault</h1>
-            <p className="mt-1 text-sm text-brand-text-dim">Select a folder to use as your practice vault.</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">{t('vaultSelector.title')}</h1>
+            <p className="mt-1 text-sm text-brand-text-dim">{t('vaultSelector.subtitle')}</p>
           </header>
           <VaultSelector onVaultSelected={handleVaultSelected} />
           <button
@@ -344,7 +414,7 @@ const App: React.FC = () => {
             }}
             className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] font-semibold transition-colors text-sm text-white"
           >
-            ← Back
+            ← {t('common.back')}
           </button>
         </div>
       )}
@@ -364,7 +434,19 @@ const App: React.FC = () => {
       )}
 
       {view === 'vault_panel' && (!vaultMetadata || !vaultHandle) && (
-        <div className="text-center text-brand-text-dim py-12">Opening vault...</div>
+        <div className="text-center text-brand-text-dim py-12">{t('vaultLibrary.openingVault')}</div>
+      )}
+
+      {view === 'guides' && (
+        <GuidesView onGoToVaults={() => setView(hasRecentVaults ? 'vault_library' : 'onboarding')} />
+      )}
+
+      {view === 'settings' && (
+        <SettingsView
+          theme={theme}
+          onChangeTheme={setTheme}
+          onOpenGuides={() => setView('guides')}
+        />
       )}
 
       {view === 'account' && (

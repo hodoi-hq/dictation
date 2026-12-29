@@ -1,4 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { useI18n } from '../i18n';
+import type { TranslationKey } from '../i18n/translations';
 
 export interface YoutubeDictationPlayerHandle {
   play: () => void;
@@ -40,7 +42,7 @@ const loadYouTubeIframeApi = (): Promise<any> => {
     window.onYouTubeIframeAPIReady = () => {
       if (typeof previousReady === 'function') previousReady();
       if (window.YT?.Player) resolve(window.YT);
-      else reject(new Error('YouTube IFrame Player API loaded without YT.Player.'));
+      else reject(new Error('youtubePlayer.apiMissing'));
     };
 
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${IFRAME_API_SRC}"]`);
@@ -52,7 +54,7 @@ const loadYouTubeIframeApi = (): Promise<any> => {
     script.onerror = () => {
       ytApiPromise = null;
       script.remove();
-      reject(new Error('Failed to load the YouTube IFrame Player API. Check your internet connection.'));
+      reject(new Error('youtubePlayer.apiNetwork'));
     };
     document.head.appendChild(script);
   });
@@ -60,22 +62,23 @@ const loadYouTubeIframeApi = (): Promise<any> => {
   return ytApiPromise;
 };
 
-const YOUTUBE_ERROR_MESSAGES: Record<number, string> = {
-  2: 'Invalid YouTube video ID or player parameters.',
-  5: 'This video cannot be played in the embedded HTML5 player.',
-  100: 'This YouTube video is unavailable (removed or private).',
-  101: 'The owner of this YouTube video does not allow embedded playback.',
-  150: 'The owner of this YouTube video does not allow embedded playback.',
-  153: 'YouTube rejected the embed request (missing client identity).',
+const YOUTUBE_ERROR_KEYS: Record<number, TranslationKey> = {
+  2: 'youtubePlayer.invalidParams',
+  5: 'youtubePlayer.notEmbeddable',
+  100: 'youtubePlayer.unavailable',
+  101: 'youtubePlayer.embedDisabled',
+  150: 'youtubePlayer.embedDisabled',
+  153: 'youtubePlayer.missingClient',
 };
 
 const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeDictationPlayerProps>(
   ({ videoId, playbackRate, volume, muted, onReady, onPlayingChange, onError }, ref) => {
+    const { t } = useI18n();
     const wrapperRef = useRef<HTMLDivElement>(null);
     const playerRef = useRef<any>(null);
-    const stateRef = useRef({ playbackRate, volume, muted, onReady, onPlayingChange, onError });
+    const stateRef = useRef({ playbackRate, volume, muted, onReady, onPlayingChange, onError, t });
 
-    stateRef.current = { playbackRate, volume, muted, onReady, onPlayingChange, onError };
+    stateRef.current = { playbackRate, volume, muted, onReady, onPlayingChange, onError, t };
 
     useImperativeHandle(ref, () => ({
       play: () => {
@@ -155,8 +158,10 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
               },
               onError: (event: { data: number }) => {
                 if (disposed) return;
-                const message = YOUTUBE_ERROR_MESSAGES[event.data]
-                  || `YouTube player error (code ${event.data}).`;
+                const key = YOUTUBE_ERROR_KEYS[event.data];
+                const message = key
+                  ? stateRef.current.t(key)
+                  : stateRef.current.t('youtubePlayer.errorCode', { code: event.data });
                 stateRef.current.onError?.(message);
               },
             },
@@ -164,9 +169,10 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
         })
         .catch((error) => {
           if (disposed) return;
-          stateRef.current.onError?.(
-            error instanceof Error ? error.message : 'Failed to load the YouTube player.'
-          );
+          const key = error instanceof Error && error.message.startsWith('youtubePlayer.')
+            ? (error.message as TranslationKey)
+            : 'youtubePlayer.loadFailed';
+          stateRef.current.onError?.(stateRef.current.t(key));
         });
 
       return () => {

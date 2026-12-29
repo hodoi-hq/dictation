@@ -7,100 +7,26 @@ import {
   type HodoiSession,
 } from '../services/hodoiAuth';
 import { flushActivityQueue } from '../services/activitySync';
+import { useI18n } from '../i18n';
 import { SpinnerIcon, UserCircleIcon } from './icons';
 
-type Lang = 'en' | 'vi';
-
-const strings: Record<Lang, Record<string, string>> = {
-  en: {
-    title: 'HODOI Account',
-    connected: 'Connected',
-    guestBadge: 'Local Guest',
-    toggle: 'Tiếng Việt',
-    guestIntro: 'You are using HODOI Dictation locally — no sign-in required. Link a HODOI account anytime to sync privacy-safe aggregate study metrics for AI Coaching and future Challenges.',
-    consentLabel: 'I understand and agree to the data-collection notice below.',
-    connectButton: 'Sign in with HODOI',
-    localButton: 'Continue in local rehearsal (dev only, no sync)',
-    connectNotConfigured: 'HODOI Connect is not configured. Set VITE_HODOI_CONNECT_ISSUER and VITE_HODOI_CONNECT_CLIENT_ID in .env.local.',
-    connectError: 'HODOI sign-in failed.',
-    localError: 'Could not start local rehearsal.',
-    privacyTitle: 'What HODOI receives',
-    dataIntro: 'Only these fields are sent to HODOI for AI Coaching and future Challenges:',
-    fieldDuration: 'Practice duration in seconds and blocks solved',
-    fieldAccuracy: 'Accuracy % and error rate (WER for English, CER for Chinese)',
-    fieldLanguage: 'Language and completion timestamp',
-    fieldIds: 'Opaque event IDs and a one-way SHA-256 hash of the activity ID (never filenames or paths)',
-    fieldAccount: 'Your HODOI account subject, so the session is linked to your account',
-    stayLocalTitle: 'Stays 100% on your computer',
-    stayLocalBody: 'Audio/video files, .srt subtitles, vault folder paths, filenames, and your typed answers or personal notes are never sent to HODOI.',
-    queueNote: 'When signed in with HODOI Connect, events are sent only after you finish a session or press "Sync now". If you are offline, up to 500 events are kept on this device until the next sync. Local rehearsal never sends anything.',
-    linkedLabel: 'Linked',
-    modeConnect: 'HODOI Connect',
-    modeLocal: 'Local rehearsal',
-    syncTitle: 'Activity sync',
-    pendingEvents: 'pending events',
-    syncNow: 'Sync now',
-    syncing: 'Syncing...',
-    nothingToSync: 'Nothing new to sync',
-    synced: 'Synced',
-    events: 'event(s)',
-    syncFailed: 'Sync failed',
-    signOut: 'Disconnect / Sign out',
-  },
-  vi: {
-    title: 'Tài khoản HODOI',
-    connected: 'Đã kết nối',
-    guestBadge: 'Khách cục bộ',
-    toggle: 'English',
-    guestIntro: 'Bạn đang dùng HODOI Dictation ngay trên máy — không cần đăng nhập. Bạn có thể liên kết tài khoản HODOI bất cứ lúc nào để đồng bộ các chỉ số học tập tổng hợp an toàn riêng tư cho AI Coaching và Challenges tương lai.',
-    consentLabel: 'Tôi đã hiểu và đồng ý với thông báo thu thập dữ liệu bên dưới.',
-    connectButton: 'Đăng nhập với HODOI',
-    localButton: 'Tiếp tục chế độ luyện cục bộ (chỉ cho phát triển, không đồng bộ)',
-    connectNotConfigured: 'HODOI Connect chưa được cấu hình. Hãy đặt VITE_HODOI_CONNECT_ISSUER và VITE_HODOI_CONNECT_CLIENT_ID trong .env.local.',
-    connectError: 'Đăng nhập HODOI thất bại.',
-    localError: 'Không thể bắt đầu chế độ luyện cục bộ.',
-    privacyTitle: 'Dữ liệu HODOI nhận được',
-    dataIntro: 'Chỉ các trường sau được gửi đến HODOI để phục vụ AI Coaching và Challenges tương lai:',
-    fieldDuration: 'Thời lượng luyện tập (giây) và số khối đã giải',
-    fieldAccuracy: 'Độ chính xác % và tỷ lệ lỗi (WER cho tiếng Anh, CER cho tiếng Trung)',
-    fieldLanguage: 'Ngôn ngữ và thời điểm hoàn thành',
-    fieldIds: 'Mã sự kiện ngẫu nhiên và mã băm SHA-256 một chiều của mã hoạt động (không bao giờ gồm tên tệp hay đường dẫn)',
-    fieldAccount: 'Mã tài khoản HODOI của bạn để gắn phiên luyện với tài khoản',
-    stayLocalTitle: 'Luôn nằm 100% trên máy của bạn',
-    stayLocalBody: 'Tệp âm thanh/video, phụ đề .srt, đường dẫn thư mục vault, tên tệp, nội dung bạn gõ và ghi chú cá nhân không bao giờ được gửi đến HODOI.',
-    queueNote: 'Khi đăng nhập bằng HODOI Connect, dữ liệu chỉ được gửi sau khi bạn hoàn thành phiên luyện hoặc bấm "Đồng bộ ngay". Khi mất mạng, tối đa 500 sự kiện được giữ lại trên máy cho lần đồng bộ sau. Chế độ luyện cục bộ không gửi gì cả.',
-    linkedLabel: 'Đã liên kết',
-    modeConnect: 'HODOI Connect',
-    modeLocal: 'Luyện cục bộ',
-    syncTitle: 'Đồng bộ hoạt động',
-    pendingEvents: 'sự kiện đang chờ',
-    syncNow: 'Đồng bộ ngay',
-    syncing: 'Đang đồng bộ...',
-    nothingToSync: 'Không có gì mới để đồng bộ',
-    synced: 'Đã đồng bộ',
-    events: 'sự kiện',
-    syncFailed: 'Đồng bộ thất bại',
-    signOut: 'Ngắt kết nối / Đăng xuất',
-  },
-};
-
-const PrivacyNotice: React.FC<{ lang: Lang }> = ({ lang }) => {
-  const t = strings[lang];
+const PrivacyNotice: React.FC = () => {
+  const { t } = useI18n();
   return (
     <div className="space-y-3 text-sm">
-      <p className="text-brand-text-dim">{t.dataIntro}</p>
+      <p className="text-brand-text-dim">{t('account.dataIntro')}</p>
       <ul className="list-disc pl-5 space-y-1 text-brand-text">
-        <li>{t.fieldDuration}</li>
-        <li>{t.fieldAccuracy}</li>
-        <li>{t.fieldLanguage}</li>
-        <li>{t.fieldIds}</li>
-        <li>{t.fieldAccount}</li>
+        <li>{t('account.fieldDuration')}</li>
+        <li>{t('account.fieldAccuracy')}</li>
+        <li>{t('account.fieldLanguage')}</li>
+        <li>{t('account.fieldIds')}</li>
+        <li>{t('account.fieldAccount')}</li>
       </ul>
       <div className="rounded-xl border border-brand-success/30 bg-brand-success/10 p-4 text-brand-success">
-        <p className="font-semibold">{t.stayLocalTitle}</p>
-        <p className="mt-1">{t.stayLocalBody}</p>
+        <p className="font-semibold">{t('account.stayLocalTitle')}</p>
+        <p className="mt-1">{t('account.stayLocalBody')}</p>
       </div>
-      <p className="text-brand-text-dim">{t.queueNote}</p>
+      <p className="text-brand-text-dim">{t('account.queueNote')}</p>
     </div>
   );
 };
@@ -120,13 +46,14 @@ const AccountView: React.FC<AccountViewProps> = ({
   onSynced,
   onSignOut,
 }) => {
-  const [lang, setLang] = useState<Lang>('en');
+  const { lang, t } = useI18n();
   const [consented, setConsented] = useState(false);
   const [loading, setLoading] = useState<'connect' | 'local' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
-  const t = strings[lang];
+
+  const dateLocale = lang === 'vi' ? 'vi-VN' : lang === 'zh' ? 'zh-CN' : 'en-US';
 
   const handleConnect = async () => {
     if (!consented) return;
@@ -135,7 +62,7 @@ const AccountView: React.FC<AccountViewProps> = ({
     try {
       onSignedIn(await signInWithConnect());
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.connectError);
+      setError(err instanceof Error ? err.message : t('account.connectError'));
     } finally {
       setLoading(null);
     }
@@ -148,7 +75,7 @@ const AccountView: React.FC<AccountViewProps> = ({
     try {
       onSignedIn(await signInLocalRehearsal());
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.localError);
+      setError(err instanceof Error ? err.message : t('account.localError'));
     } finally {
       setLoading(null);
     }
@@ -160,11 +87,19 @@ const AccountView: React.FC<AccountViewProps> = ({
     setSyncStatus(null);
     try {
       const result = await flushActivityQueue(session);
-      if (result.error) setSyncStatus(`${t.syncFailed}: ${result.error}`);
-      else setSyncStatus(result.sent > 0 ? `${t.synced} ${result.sent} ${t.events}` : t.nothingToSync);
+      if (result.error) setSyncStatus(`${t('account.syncFailed')}: ${result.error}`);
+      else {
+        setSyncStatus(
+          result.sent > 0
+            ? `${t('account.synced')} ${result.sent} ${t('account.events')}`
+            : t('account.nothingToSync')
+        );
+      }
       onSynced();
     } catch (err) {
-      setSyncStatus(`${t.syncFailed}: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      setSyncStatus(
+        `${t('account.syncFailed')}: ${err instanceof Error ? err.message : t('account.unknownError')}`
+      );
     } finally {
       setSyncing(false);
     }
@@ -177,7 +112,7 @@ const AccountView: React.FC<AccountViewProps> = ({
           <div className="w-11 h-11 rounded-2xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-white">
             <UserCircleIcon className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">{t.title}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">{t('account.title')}</h1>
         </div>
         <div className="flex items-center gap-2">
           <span
@@ -187,15 +122,8 @@ const AccountView: React.FC<AccountViewProps> = ({
                 : 'border-white/[0.08] bg-white/[0.06] text-brand-text-dim'
             }`}
           >
-            {session ? t.connected : t.guestBadge}
+            {session ? t('account.connectedBadge') : t('account.guestBadge')}
           </span>
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'en' ? 'vi' : 'en')}
-            className="rounded-full border border-white/[0.08] bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.11] transition-colors"
-          >
-            {t.toggle}
-          </button>
         </div>
       </header>
 
@@ -215,10 +143,10 @@ const AccountView: React.FC<AccountViewProps> = ({
                       : 'border-white/[0.08] bg-white/[0.06] text-brand-text-dim'
                   }`}
                 >
-                  {session.mode === 'connect' ? t.modeConnect : t.modeLocal}
+                  {session.mode === 'connect' ? t('account.modeConnect') : t('account.modeLocal')}
                 </span>
                 <span className="text-brand-text-dim">
-                  {t.linkedLabel} {new Date(session.consentedAt).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US')}
+                  {t('account.linkedLabel')} {new Date(session.consentedAt).toLocaleDateString(dateLocale)}
                 </span>
               </div>
             </div>
@@ -227,9 +155,9 @@ const AccountView: React.FC<AccountViewProps> = ({
           {session.mode === 'connect' && (
             <section className="rounded-2xl border border-white/[0.07] bg-white/[0.035] p-6 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-sm font-semibold text-white">{t.syncTitle}</h2>
+                <h2 className="text-sm font-semibold text-white">{t('account.syncTitle')}</h2>
                 <p className="mt-1 text-sm text-brand-text-dim">
-                  <span className="font-semibold text-white tabular-nums">{pendingCount}</span> {t.pendingEvents}
+                  <span className="font-semibold text-white tabular-nums">{pendingCount}</span> {t('account.pendingEvents')}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -241,15 +169,15 @@ const AccountView: React.FC<AccountViewProps> = ({
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black font-semibold text-sm hover:bg-neutral-200 transition-colors disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed"
                 >
                   {syncing && <SpinnerIcon className="w-4 h-4" />}
-                  {syncing ? t.syncing : t.syncNow}
+                  {syncing ? t('account.syncing') : t('account.syncNow')}
                 </button>
               </div>
             </section>
           )}
 
           <section className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-6 sm:p-7 space-y-4">
-            <h2 className="text-lg font-bold text-white">{t.privacyTitle}</h2>
-            <PrivacyNotice lang={lang} />
+            <h2 className="text-lg font-bold text-white">{t('account.privacyTitle')}</h2>
+            <PrivacyNotice />
           </section>
 
           <div className="flex justify-end">
@@ -258,19 +186,20 @@ const AccountView: React.FC<AccountViewProps> = ({
               onClick={onSignOut}
               className="px-5 py-2.5 rounded-full border border-rose-500/25 bg-rose-500/10 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors"
             >
-              {t.signOut}
+              {t('account.signOut')}
             </button>
           </div>
+          <p className="text-right text-xs text-brand-text-dim">{t('account.signOutNote')}</p>
         </div>
       ) : (
         <div className="space-y-5">
           <section className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-6 sm:p-7">
-            <p className="text-base leading-relaxed text-brand-text">{t.guestIntro}</p>
+            <p className="text-base leading-relaxed text-brand-text">{t('account.guestIntro')}</p>
           </section>
 
           <section className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-6 sm:p-7 space-y-4">
-            <h2 className="text-lg font-bold text-white">{t.privacyTitle}</h2>
-            <PrivacyNotice lang={lang} />
+            <h2 className="text-lg font-bold text-white">{t('account.privacyTitle')}</h2>
+            <PrivacyNotice />
           </section>
 
           <section className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-6 space-y-4">
@@ -281,7 +210,7 @@ const AccountView: React.FC<AccountViewProps> = ({
                 onChange={(e) => setConsented(e.target.checked)}
                 className="mt-1 h-4 w-4 accent-sky-400"
               />
-              <span className="text-sm text-brand-text">{t.consentLabel}</span>
+              <span className="text-sm text-brand-text">{t('account.consentLabel')}</span>
             </label>
 
             {error && (
@@ -298,7 +227,7 @@ const AccountView: React.FC<AccountViewProps> = ({
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed"
               >
                 {loading === 'connect' && <SpinnerIcon className="w-5 h-5" />}
-                {t.connectButton}
+                {t('account.signInHodoi')}
               </button>
               {canUseLocalRehearsal() && (
                 <button
@@ -308,12 +237,12 @@ const AccountView: React.FC<AccountViewProps> = ({
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-white/[0.06] border border-white/[0.08] text-white font-semibold hover:bg-white/[0.11] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {loading === 'local' && <SpinnerIcon className="w-5 h-5" />}
-                  {t.localButton}
+                  {t('account.devLocalRehearsal')}
                 </button>
               )}
             </div>
             {!isConnectConfigured() && (
-              <p className="text-xs text-brand-text-dim">{t.connectNotConfigured}</p>
+              <p className="text-xs text-brand-text-dim">{t('account.connectNotConfigured')}</p>
             )}
           </section>
         </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useCallback, useState } from 'react';
 import type { PracticeItem } from '../types';
+import { useI18n } from '../i18n';
 import {
   ArrowLeftIcon,
   BackwardIcon,
@@ -77,6 +78,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
   focusMode,
   onToggleFocusMode,
 }) => {
+  const { t } = useI18n();
   const lyricsContainerRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLButtonElement>(null);
   const lastScrolledIndex = useRef<number>(-1);
@@ -120,13 +122,13 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-brand-text-dim hover:text-white transition-colors shrink-0"
           >
             <ArrowLeftIcon className="w-4 h-4" />
-            Vault
+            {t('practice.backToVault')}
           </button>
           <h2 className="text-sm sm:text-base font-semibold text-white truncate" title={title}>
             {title}
           </h2>
           <span className="inline-flex shrink-0 items-center rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs font-mono text-brand-text-dim tabular-nums">
-            Listen Only • {items.length} lines • {formatTime(duration)}
+            {t('listen.listenOnlyBadge')} • {items.length} {t('listen.lines')} • {formatTime(duration)}
           </span>
         </div>
 
@@ -139,7 +141,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   mediaMode === 'video' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
                 }`}
               >
-                Video
+                {t('practice.video')}
               </button>
               <button
                 onClick={() => onSwitchMedia('audio')}
@@ -147,7 +149,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   mediaMode === 'audio' ? 'bg-white text-black' : 'text-brand-text-dim hover:text-white'
                 }`}
               >
-                Audio
+                {t('practice.audio')}
               </button>
             </div>
           )}
@@ -160,13 +162,13 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 : 'bg-white/[0.04] border-white/[0.08] text-brand-text-dim hover:text-white hover:border-white/20'
             }`}
           >
-            Auto-scroll
+            {t('listen.autoScroll')}
           </button>
           <button
             onClick={onSwitchToDictation}
             className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
           >
-            Switch to Dictation
+            {t('listen.switchToDictation')}
           </button>
           <button
             onClick={onToggleFocusMode}
@@ -176,7 +178,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 : 'bg-white/[0.04] border-white/[0.08] text-brand-text-dim hover:text-white hover:border-white/20'
             }`}
           >
-            {focusMode ? 'Show Sidebar' : 'Zen Mode'}
+            {focusMode ? t('nav.showSidebar') : t('nav.zenMode')}
           </button>
         </div>
       </div>
@@ -188,10 +190,12 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             <h3 className="text-lg sm:text-xl font-bold text-white truncate" title={title}>{title}</h3>
             <p className="text-sm text-brand-text-dim truncate">{vaultName}</p>
             <div className="text-xs font-mono text-brand-text-dim tabular-nums">
-              {items.length > 0 ? `Line ${activeIndex >= 0 ? activeIndex + 1 : 1} / ${items.length}` : 'No lines'}
+              {items.length > 0
+                ? t('listen.lineProgress', { current: activeIndex >= 0 ? activeIndex + 1 : 1, total: items.length })
+                : t('listen.noLines')}
             </div>
             <p className="text-[11px] text-brand-text-dim/80 font-mono">
-              Space Play/Pause · ←/→ Prev/Next line · Click any line to jump
+              {t('listen.shortcutsLine')}
             </p>
           </div>
         </div>
@@ -289,7 +293,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             <button
               onClick={onToggleMute}
               className="p-1.5 hover:bg-white/[0.06] rounded-full text-brand-text-dim hover:text-white transition-colors"
-              aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+              aria-label={isMuted || volume === 0 ? t('practice.unmute') : t('practice.mute')}
             >
               {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-5 h-5" /> : <SpeakerWaveIcon className="w-5 h-5" />}
             </button>
@@ -301,7 +305,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
               className="w-20 sm:w-24 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
-              aria-label="Volume control"
+              aria-label={t('practice.volumeControl')}
             />
           </div>
 
@@ -309,23 +313,23 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             <button
               onClick={onPrevLine}
               className="p-2 rounded-full hover:bg-white/[0.06] text-brand-text-dim hover:text-white transition-colors"
-              aria-label="Previous line"
-              title="Previous line"
+              aria-label={t('listen.prevLine')}
+              title={t('listen.prevLine')}
             >
               <BackwardIcon className="w-5 h-5" />
             </button>
             <button
               onClick={onTogglePlayback}
               className="w-11 h-11 flex items-center justify-center bg-white text-black rounded-full shadow-xl hover:scale-105 active:scale-95 transition-transform"
-              aria-label={isPlaying ? 'Pause' : 'Play'}
+              aria-label={isPlaying ? t('practice.pauseMedia') : t('practice.playMedia')}
             >
               {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5 ml-0.5" />}
             </button>
             <button
               onClick={onNextLine}
               className="p-2 rounded-full hover:bg-white/[0.06] text-brand-text-dim hover:text-white transition-colors"
-              aria-label="Next line"
-              title="Next line"
+              aria-label={t('listen.nextLine')}
+              title={t('listen.nextLine')}
             >
               <ForwardIcon className="w-5 h-5" />
             </button>
@@ -336,7 +340,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               value={playbackSpeed}
               onChange={(e) => onSpeedChange(parseFloat(e.target.value))}
               className="bg-white/[0.04] text-xs rounded-full px-3 py-1.5 border border-white/[0.08] hover:border-white/20 focus:border-brand-accent focus:outline-none text-brand-text"
-              aria-label="Playback speed"
+              aria-label={t('practice.playbackSpeed')}
             >
               <option value="0.5">0.5x</option>
               <option value="0.75">0.75x</option>
@@ -355,7 +359,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   ? 'bg-amber-500/15 text-brand-warning border-brand-warning/40'
                   : 'bg-white/[0.04] text-brand-text-dim border-white/[0.08] hover:border-white/20'
               }`}
-              title={mediaMode === 'video' ? 'Volume boost is available in Audio mode' : `Volume Boost: ${volumeBoost}x (click to cycle)`}
+              title={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
             >
               <SignalIcon className="w-3.5 h-3.5" />
               <span>{volumeBoost}x</span>

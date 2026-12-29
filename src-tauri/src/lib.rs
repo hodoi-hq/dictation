@@ -54,6 +54,7 @@ pub fn run() {
             start_oauth_loopback,
             youtube::create_empty_vault,
             youtube::import_youtube_to_vault,
+            youtube::delete_vault_item_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running HODOI Dictation");

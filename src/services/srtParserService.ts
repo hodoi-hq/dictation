@@ -80,14 +80,14 @@ const normalizeLines = (
         if (VIETNAMESE_ONLY_RE.test(second)) {
           return { text: first, translation: second };
         }
-        if (PINYIN_LATIN_RE.test(second)) {
+        if (PINYIN_LATIN_RE.test(second) && /[áàéèíìóòúù]/i.test(second)) {
           return { text: first, reading: second };
         }
         if (VIETNAMESE_RE.test(second)) {
           return { text: first, translation: second };
         }
         if (LATIN_RE.test(second)) {
-          return { text: first, reading: second };
+          return { text: first, translation: second };
         }
       }
       return { text: `${first}${second}` };
@@ -106,7 +106,7 @@ const normalizeLines = (
     return { text: lines[0] };
   }
   const lastLine = lines[lines.length - 1];
-  if (VIETNAMESE_RE.test(lastLine)) {
+  if (VIETNAMESE_RE.test(lastLine) || HANZI_RE.test(lastLine)) {
     return { text: lines.slice(0, -1).join(' '), translation: lastLine };
   }
   return { text: lines.join(' ') };
@@ -124,7 +124,7 @@ export function parseSubtitles(
 
   const language: DictationLanguage =
     languageHint ??
-    (rawCues.some((cue) => cue.lines.some((line) => HANZI_RE.test(line))) ? 'chinese' : 'english');
+    (rawCues.some((cue) => HANZI_RE.test(cue.lines[0] ?? '')) ? 'chinese' : 'english');
 
   const items = rawCues
     .map((cue) => ({ ...cue, ...normalizeLines(cue.lines, language) }))

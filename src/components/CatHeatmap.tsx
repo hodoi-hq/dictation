@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getActivityData } from '../services/activityService';
 import type { ActivityData } from '../services/activityService';
+import { useI18n } from '../i18n';
 import { TrophyIcon } from './icons';
 
 // Use the same date formatting as the activity service
@@ -12,6 +13,8 @@ const getDateString = (date: Date): string => {
 };
 
 const CatHeatmap: React.FC = () => {
+    const { lang, t } = useI18n();
+    const dateLocale = lang === 'vi' ? 'vi-VN' : lang === 'zh' ? 'zh-CN' : 'en-US';
     const [activityData, setActivityData] = useState<ActivityData>({});
     const [totalBlocks, setTotalBlocks] = useState(0);
 
@@ -82,11 +85,11 @@ const CatHeatmap: React.FC = () => {
     return (
         <div className="bg-[#0E0E12] p-4 rounded-2xl border border-white/[0.06] h-full">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
-                <h3 className="text-sm font-semibold text-white">Practice Activity</h3>
+                <h3 className="text-sm font-semibold text-white">{t('heatmap.title')}</h3>
                 <div className="flex items-center gap-1.5 bg-white/[0.04] text-brand-accent px-2.5 py-1 rounded-full border border-white/[0.06]">
                     <TrophyIcon className="w-3.5 h-3.5" />
                     <span className="font-bold text-sm tabular-nums">{totalBlocks.toLocaleString()}</span>
-                    <span className="text-[11px] text-brand-text-dim">Blocks Solved</span>
+                    <span className="text-[11px] text-brand-text-dim">{t('heatmap.blocksSolved')}</span>
                 </div>
             </div>
 
@@ -101,7 +104,7 @@ const CatHeatmap: React.FC = () => {
                             const data = activityData[dateString];
                             const practiceTime = data?.practiceTime || 0;
                             const blocksSolved = data?.blocksSolved || 0;
-                            const title = `${date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}\nPractice: ${formatTime(practiceTime)}\nSolved: ${blocksSolved} blocks`;
+                            const title = `${date.toLocaleDateString(dateLocale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}\n${t('heatmap.tooltipPractice', { time: formatTime(practiceTime) })}\n${t('heatmap.tooltipSolved', { count: blocksSolved })}`;
                             const isToday = date.getTime() === todayDateOnly.getTime();
 
                             return (
@@ -115,19 +118,19 @@ const CatHeatmap: React.FC = () => {
                     </div>
                 </div>
                 <div className="flex justify-end items-center gap-x-3 gap-y-1 flex-wrap mt-3 text-[11px] text-brand-text-dim w-full">
-                    <div className="flex items-center gap-1" title="Less than 1 hour of practice">
+                    <div className="flex items-center gap-1" title={t('heatmap.lessThan1hTitle')}>
                         <div className="w-2.5 h-2.5 rounded-sm bg-sky-500/25" />
                         <span>{'<1h'}</span>
                     </div>
-                    <div className="flex items-center gap-1" title="1 to 2 hours of practice">
+                    <div className="flex items-center gap-1" title={t('heatmap.oneToTwoHoursTitle')}>
                         <div className="w-2.5 h-2.5 rounded-sm bg-sky-400/55" />
                         <span>1h+</span>
                     </div>
-                    <div className="flex items-center gap-1" title="2 to 4 hours of practice">
+                    <div className="flex items-center gap-1" title={t('heatmap.twoToFourHoursTitle')}>
                         <div className="w-2.5 h-2.5 rounded-sm bg-emerald-400/70" />
                         <span>2h+</span>
                     </div>
-                    <div className="flex items-center gap-1" title="Over 4 hours of practice">
+                    <div className="flex items-center gap-1" title={t('heatmap.overFourHoursTitle')}>
                         <div className="w-2.5 h-2.5 rounded-sm bg-emerald-400" />
                         <span>4h+</span>
                     </div>

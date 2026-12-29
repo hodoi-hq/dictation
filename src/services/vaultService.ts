@@ -30,6 +30,7 @@ interface BrowserFileHandle {
 interface BrowserDirHandle {
   entries(): AsyncIterableIterator<[string, { kind: 'file' | 'directory' }]>;
   getFileHandle(name: string, options?: { create?: boolean }): Promise<BrowserFileHandle>;
+  removeEntry?(name: string): Promise<void>;
 }
 
 declare global {
@@ -310,21 +311,25 @@ export class VaultService {
     const now = new Date().toISOString();
     const folderPath = this.folderPath(handle);
 
-    const items: VaultItem[] = scanResult.pairs.map(pair => ({
-      id: pair.id,
-      audio_file: pair.audioFile,
-      subtitle_file: pair.srtFile,
-      last_practiced: null,
-      status: 'pending' as VaultItemStatus,
-      progress: {
-        metric_type: 'WER' as MetricType,
-        latest: null,
-        previous: null,
-        delta_vs_previous: null,
-        trend: 'none' as VaultTrend
-      },
-      youtube_video_id: pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id)
-    }));
+    const items: VaultItem[] = scanResult.pairs.map(pair => {
+      const youtubeVideoId = pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id);
+      return {
+        id: pair.id,
+        audio_file: pair.audioFile,
+        subtitle_file: pair.srtFile,
+        last_practiced: null,
+        status: 'pending' as VaultItemStatus,
+        progress: {
+          metric_type: 'WER' as MetricType,
+          latest: null,
+          previous: null,
+          delta_vs_previous: null,
+          trend: 'none' as VaultTrend
+        },
+        youtube_video_id: youtubeVideoId,
+        url_youtube: this.youtubeUrlFromId(youtubeVideoId)
+      };
+    });
 
     return {
       version: 1,
@@ -352,6 +357,7 @@ export class VaultService {
 
     for (const pair of scanResult.pairs) {
       if (!existingIds.has(pair.id)) {
+        const youtubeVideoId = pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id);
         newItems.push({
           id: pair.id,
           audio_file: pair.audioFile,
@@ -365,7 +371,8 @@ export class VaultService {
             delta_vs_previous: null,
             trend: 'none' as VaultTrend
           },
-          youtube_video_id: pair.youtubeVideoId || this.extractVideoIdFromItemId(pair.id)
+          youtube_video_id: youtubeVideoId,
+          url_youtube: this.youtubeUrlFromId(youtubeVideoId)
         });
       }
     }
@@ -377,19 +384,24 @@ export class VaultService {
     for (const item of existingMetadata.items) {
       const pair = pairById.get(item.id);
       if (pair) {
+        const youtubeVideoId =
+          item.youtube_video_id || pair.youtubeVideoId || this.extractVideoIdFromItemId(item.id);
         filteredItems.push({
           ...item,
           audio_file: pair.audioFile,
           subtitle_file: pair.srtFile,
-          youtube_video_id:
-            item.youtube_video_id || pair.youtubeVideoId || this.extractVideoIdFromItemId(item.id)
+          youtube_video_id: youtubeVideoId,
+          url_youtube: item.url_youtube || this.youtubeUrlFromId(youtubeVideoId)
         });
       } else if (
         item.audio_file === null &&
         item.youtube_video_id &&
         srtFileSet.has(item.subtitle_file)
       ) {
-        filteredItems.push({ ...item });
+        filteredItems.push({
+          ...item,
+          url_youtube: item.url_youtube || this.youtubeUrlFromId(item.youtube_video_id)
+        });
       }
     }
 
@@ -405,9 +417,16 @@ export class VaultService {
    */
   static upsertYoutubeItem(
     metadata: VaultMetadata,
-    input: { id: string; title: string; subtitle_file: string; youtube_video_id: string }
+    input: {
+      id: string;
+      title: string;
+      subtitle_file: string;
+      youtube_video_id: string;
+      url_youtube?: string;
+    }
   ): VaultMetadata {
     const existingIndex = metadata.items.findIndex(item => item.id === input.id);
+    const urlYoutube = input.url_youtube || this.youtubeUrlFromId(input.youtube_video_id);
     let items: VaultItem[];
 
     if (existingIndex >= 0) {
@@ -416,7 +435,8 @@ export class VaultService {
         ...metadata.items[existingIndex],
         title: input.title,
         subtitle_file: input.subtitle_file,
-        youtube_video_id: input.youtube_video_id
+        youtube_video_id: input.youtube_video_id,
+        url_youtube: urlYoutube
       };
     } else {
       items = [
@@ -427,6 +447,7 @@ export class VaultService {
           audio_file: null,
           subtitle_file: input.subtitle_file,
           youtube_video_id: input.youtube_video_id,
+          url_youtube: urlYoutube,
           last_practiced: null,
           status: 'pending' as VaultItemStatus,
           progress: {
@@ -445,6 +466,32 @@ export class VaultService {
       updated_at: new Date().toISOString(),
       items: items.sort((a, b) => a.id.localeCompare(b.id))
     };
+  }
+
+  static removeVaultItem(metadata: VaultMetadata, itemId: string): VaultMetadata {
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: metadata.items.filter(item => item.id !== itemId)
+    };
+  }
+
+  static async deleteItemFiles(handle: VaultHandle, item: VaultItem): Promise<void> {
+    const filenames = [item.subtitle_file, item.audio_file].filter(
+      (filename): filename is string => Boolean(filename)
+    );
+    if (handle.kind === 'tauri') {
+      await invoke('delete_vault_item_files', { vaultDir: handle.path, filenames });
+      return;
+    }
+    const dir = handle.handle as unknown as BrowserDirHandle;
+    for (const name of filenames) {
+      try {
+        await dir.removeEntry?.(name);
+      } catch {
+        // Best-effort removal in browser mode.
+      }
+    }
   }
 
   /**
@@ -555,6 +602,10 @@ export class VaultService {
     } catch (error) {
       console.error('Error renaming recent vault:', error);
     }
+  }
+
+  static youtubeUrlFromId(videoId?: string): string | undefined {
+    return videoId ? `https://www.youtube.com/watch?v=${videoId}` : undefined;
   }
 
   /**

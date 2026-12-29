@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { VaultService, type VaultHandle } from '../services/vaultService';
 import { VaultMetadata, VaultScanResult } from '../types';
+import { useI18n } from '../i18n';
 import { FolderOpenIcon, ExclamationTriangleIcon, CheckCircleIcon, SpinnerIcon } from './icons';
 
 interface VaultSelectorProps {
@@ -15,6 +16,7 @@ interface ScanStatus {
 }
 
 const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
+  const { t } = useI18n();
   const [scanStatus, setScanStatus] = useState<ScanStatus>({
     isScanning: false,
     error: null,
@@ -26,7 +28,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
     if (!VaultService.isFileSystemAccessSupported()) {
       setScanStatus(prev => ({
         ...prev,
-        error: 'Your browser doesn\'t support the File System Access API. Please use Chrome, Edge, or another Chromium-based browser.'
+        error: t('vaultSelector.browserUnsupportedError')
       }));
       return;
     }
@@ -65,12 +67,12 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
       console.error('Error selecting folder:', error);
       setScanStatus({
         isScanning: false,
-        error: error instanceof Error ? error.message : 'An unknown error occurred',
+        error: error instanceof Error ? error.message : t('vaultSelector.selectFolderError'),
         scanResult: null,
         vaultHandle: null
       });
     }
-  }, []);
+  }, [t]);
 
   const handleCreateVault = useCallback(async () => {
     if (!scanStatus.vaultHandle || !scanStatus.scanResult) return;
@@ -98,10 +100,10 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
       setScanStatus(prev => ({
         ...prev,
         isScanning: false,
-        error: error instanceof Error ? error.message : 'Failed to create vault'
+        error: error instanceof Error ? error.message : t('vaultSelector.createVaultError')
       }));
     }
-  }, [scanStatus.vaultHandle, scanStatus.scanResult, onVaultSelected]);
+  }, [scanStatus.vaultHandle, scanStatus.scanResult, onVaultSelected, t]);
 
   const handleLoadExistingVault = useCallback(async () => {
     if (!scanStatus.vaultHandle || !scanStatus.scanResult) return;
@@ -129,10 +131,10 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
       setScanStatus(prev => ({
         ...prev,
         isScanning: false,
-        error: error instanceof Error ? error.message : 'Failed to load existing vault'
+        error: error instanceof Error ? error.message : t('vaultSelector.loadVaultError')
       }));
     }
-  }, [scanStatus.vaultHandle, scanStatus.scanResult, onVaultSelected]);
+  }, [scanStatus.vaultHandle, scanStatus.scanResult, onVaultSelected, t]);
 
   const renderScanResults = () => {
     if (!scanStatus.scanResult) return null;
@@ -142,11 +144,11 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
     return (
       <div className="mt-6 p-5 bg-black/30 rounded-2xl border border-white/[0.06]">
         <div className="flex items-center gap-3 mb-3">
-          <h3 className="text-lg font-semibold text-white">Folder Scan Results</h3>
+          <h3 className="text-lg font-semibold text-white">{t('vaultSelector.folderScanResults')}</h3>
           {hasExistingVault && (
             <div className="flex items-center gap-1 px-2.5 py-1 bg-brand-success/15 text-brand-success border border-brand-success/30 rounded-full text-sm">
               <CheckCircleIcon className="w-4 h-4" />
-              <span>Existing Vault Found</span>
+              <span>{t('vaultSelector.existingVaultFound')}</span>
             </div>
           )}
         </div>
@@ -154,21 +156,21 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <div className="text-center p-3 bg-white/[0.03] rounded-xl border border-white/[0.05]">
             <div className="text-2xl font-bold text-brand-accent">{audioFiles.length}</div>
-            <div className="text-sm text-brand-text-dim">Audio Files</div>
+            <div className="text-sm text-brand-text-dim">{t('vaultSelector.audioFiles')}</div>
           </div>
           <div className="text-center p-3 bg-white/[0.03] rounded-xl border border-white/[0.05]">
             <div className="text-2xl font-bold text-brand-accent">{srtFiles.length}</div>
-            <div className="text-sm text-brand-text-dim">Subtitle Files</div>
+            <div className="text-sm text-brand-text-dim">{t('vaultSelector.subtitleFiles')}</div>
           </div>
           <div className="text-center p-3 bg-white/[0.03] rounded-xl border border-white/[0.05]">
             <div className="text-2xl font-bold text-green-400">{pairs.length}</div>
-            <div className="text-sm text-brand-text-dim">Matched Pairs</div>
+            <div className="text-sm text-brand-text-dim">{t('vaultSelector.matchedPairs')}</div>
           </div>
         </div>
 
         {pairs.length > 0 && (
           <div className="mb-4">
-            <h4 className="text-md font-semibold text-white mb-2">Practice Items Found:</h4>
+            <h4 className="text-md font-semibold text-white mb-2">{t('vaultSelector.practiceItemsFound')}</h4>
             <div className="max-h-40 overflow-y-auto space-y-1">
               {pairs.map((pair) => (
                 <div key={pair.id} className="flex items-center gap-2 p-2 bg-white/[0.03] rounded-lg text-sm">
@@ -195,12 +197,12 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
                 {scanStatus.isScanning ? (
                   <span className="flex items-center justify-center gap-2">
                     <SpinnerIcon className="w-5 h-5" />
-                    Loading Existing Vault...
+                    {t('vaultSelector.loadingExistingVault')}
                   </span>
                 ) : (
                   <span className="flex items-center justify-center gap-2">
                     <CheckCircleIcon className="w-5 h-5" />
-                    Open Existing Vault ({pairs.length} Items)
+                    {t('vaultSelector.openExistingVaultItems', { count: pairs.length })}
                   </span>
                 )}
               </button>
@@ -214,20 +216,20 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
                 {scanStatus.isScanning ? (
                   <span className="flex items-center justify-center gap-2">
                     <SpinnerIcon className="w-5 h-5" />
-                    Recreating Vault...
+                    {t('vaultSelector.recreatingVault')}
                   </span>
                 ) : (
                   <span className="flex items-center justify-center gap-2">
                     <ExclamationTriangleIcon className="w-5 h-5" />
-                    Recreate Vault (Will Reset Progress)
+                    {t('vaultSelector.recreateVault')}
                   </span>
                 )}
               </button>
               
               <p className="text-xs text-brand-text-dim text-center">
-                💡 "Open Existing Vault" will preserve your progress and add any new items found.
+                💡 {t('vaultSelector.openPreservesNote')}
                 <br />
-                ⚠️ "Recreate Vault" will reset all progress and create a fresh vault.
+                ⚠️ {t('vaultSelector.recreateResetsNote')}
               </p>
             </>
           ) : (
@@ -241,10 +243,10 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
                 {scanStatus.isScanning ? (
                   <span className="flex items-center justify-center gap-2">
                     <SpinnerIcon className="w-5 h-5" />
-                    Creating New Vault...
+                    {t('vaultSelector.creatingNewVault')}
                   </span>
                 ) : (
-                  `Create New Vault with ${pairs.length} Items`
+                  t('vaultSelector.createNewVaultItems', { count: pairs.length })
                 )}
               </button>
             </>
@@ -258,7 +260,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
     <div className="max-w-4xl mx-auto">
       <div className="text-center mb-6">
         <p className="text-brand-text-dim text-sm">
-          Choose any folder. Folders with matching audio/subtitle pairs work immediately, and empty folders can be filled by importing YouTube videos or adding files later.
+          {t('vaultSelector.folderHint')}
         </p>
       </div>
 
@@ -270,9 +272,9 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
           {!VaultService.isFileSystemAccessSupported() ? (
             <div className="p-4 bg-rose-950/40 border border-rose-500/40 rounded-xl">
               <ExclamationTriangleIcon className="w-8 h-8 text-red-400 mx-auto mb-2" />
-              <p className="text-red-200 font-semibold">Browser Not Supported</p>
+              <p className="text-red-200 font-semibold">{t('vaultSelector.browserNotSupported')}</p>
               <p className="text-red-300 text-sm mt-1">
-                This feature requires the File System Access API. Please use Chrome, Edge, or another Chromium-based browser.
+                {t('vaultSelector.browserNotSupportedDesc')}
               </p>
             </div>
           ) : (
@@ -284,10 +286,10 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
               {scanStatus.isScanning ? (
                 <span className="flex items-center justify-center gap-3">
                   <SpinnerIcon className="w-6 h-6" />
-                  Scanning Folder...
+                  {t('vaultSelector.scanningFolder')}
                 </span>
               ) : (
-                'Select Practice Folder'
+                t('vaultSelector.selectPracticeFolder')
               )}
             </button>
           )}
@@ -299,7 +301,7 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
             <div className="flex items-start gap-3">
               <ExclamationTriangleIcon className="w-6 h-6 text-red-400 shrink-0 mt-0.5" />
               <div>
-                <p className="text-red-200 font-semibold">Error</p>
+                <p className="text-red-200 font-semibold">{t('vaultSelector.error')}</p>
                 <p className="text-red-300 text-sm mt-1">{scanStatus.error}</p>
               </div>
             </div>
@@ -312,23 +314,23 @@ const VaultSelector: React.FC<VaultSelectorProps> = ({ onVaultSelected }) => {
 
       {/* Instructions */}
       <div className="bg-white/[0.025] border border-white/[0.06] rounded-2xl p-6">
-        <h3 className="text-lg font-semibold text-white mb-3">How It Works</h3>
+        <h3 className="text-lg font-semibold text-white mb-3">{t('vaultSelector.howItWorks')}</h3>
         <div className="space-y-3 text-brand-text-dim">
           <div className="flex items-start gap-3">
             <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">1</div>
-            <p>Select any folder (empty folders are supported). Matching audio files (.mp3, .m4a, .wav, .aac, .ogg, .webm, .opus) and subtitle files (.srt) are detected automatically</p>
+            <p>{t('vaultSelector.step1')}</p>
           </div>
           <div className="flex items-start gap-3">
             <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">2</div>
-            <p>Files must have matching names (e.g., "01-1.mp3" and "01-1.srt")</p>
+            <p>{t('vaultSelector.step2')}</p>
           </div>
           <div className="flex items-start gap-3">
             <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">3</div>
-            <p>The app will create a "meta_vault.json" file to track your progress</p>
+            <p>{t('vaultSelector.step3')}</p>
           </div>
           <div className="flex items-start gap-3">
             <div className="w-6 h-6 bg-brand-accent/15 border border-brand-accent/30 text-brand-accent rounded-full flex items-center justify-center text-sm font-bold shrink-0 mt-0.5">4</div>
-            <p>Practice items will be marked as completed when you reach 90% accuracy</p>
+            <p>{t('vaultSelector.step4')}</p>
           </div>
         </div>
       </div>

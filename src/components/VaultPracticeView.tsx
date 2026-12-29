@@ -495,10 +495,11 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
   const playCurrentSegment = useCallback(() => {
     if (!currentItem) return;
+    setSegmentTime(0);
     if (mediaMode === 'video') {
       if (!videoId) return;
       playRequestRef.current += 1;
-      ytSeekPendingRef.current = { until: performance.now() + 450, target: currentItem.startTime };
+      ytSeekPendingRef.current = { until: performance.now() + 900, target: currentItem.startTime };
       ytPlayerRef.current?.playSegment(currentItem.startTime, currentItem.endTime);
       return;
     }
@@ -557,7 +558,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
   useEffect(() => {
     if (mediaMode !== 'video' || !ytReady || isFinished || !currentItem) return;
-    ytSeekPendingRef.current = { until: performance.now() + 450, target: currentItem.startTime };
+    setSegmentTime(0);
+    ytSeekPendingRef.current = { until: performance.now() + 900, target: currentItem.startTime };
     ytPlayerRef.current?.playSegment(currentItem.startTime, currentItem.endTime);
   }, [mediaMode, ytReady, isFinished, currentItem]);
 
@@ -565,33 +567,56 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     if (!isPlaying || isFinished || !currentItem) return;
 
     let rafId = 0;
+    let lastRawYt = -1;
+    let anchorYt = currentItem.startTime;
+    let anchorWall = performance.now();
+
     const tick = () => {
       const startTime = currentItem.startTime;
 
       if (mediaMode === 'video') {
         const player = ytPlayerRef.current;
-        if (!player) return;
+        if (!player) {
+          rafId = requestAnimationFrame(tick);
+          return;
+        }
         const endTime = currentItem.endTime;
         if (!Number.isFinite(endTime)) return;
 
-        const now = player.getCurrentTime();
+        const rawNow = player.getCurrentTime();
         const stopAt = endTime - startTime > 0.15 ? endTime - 0.02 : endTime;
         const pendingSeek = ytSeekPendingRef.current;
         if (pendingSeek) {
-          if (Math.abs(now - pendingSeek.target) <= 0.75 || now < stopAt) {
+          const nearTarget = Math.abs(rawNow - pendingSeek.target) <= 0.75;
+          const insideSegment = rawNow >= startTime - 0.25 && rawNow < stopAt;
+          if (nearTarget || insideSegment) {
             ytSeekPendingRef.current = null;
+            lastRawYt = rawNow;
+            anchorYt = rawNow;
+            anchorWall = performance.now();
           } else if (performance.now() < pendingSeek.until) {
             rafId = requestAnimationFrame(tick);
             return;
           } else {
             ytSeekPendingRef.current = null;
+            lastRawYt = rawNow;
+            anchorYt = rawNow;
+            anchorWall = performance.now();
           }
         }
 
-        const elapsed = Math.max(0, Math.min(endTime - startTime, now - startTime));
+        const nowMs = performance.now();
+        if (lastRawYt < 0 || Math.abs(rawNow - lastRawYt) > 0.005) {
+          lastRawYt = rawNow;
+          anchorYt = rawNow;
+          anchorWall = nowMs;
+        }
+        const smoothNow = anchorYt + ((nowMs - anchorWall) / 1000) * playbackSpeed;
+        const effectiveNow = Math.min(endTime, Math.max(rawNow, smoothNow));
+        const elapsed = Math.max(0, Math.min(endTime - startTime, effectiveNow - startTime));
         setSegmentTime(elapsed);
 
-        if (now >= stopAt) {
+        if (rawNow >= stopAt || (rawNow >= startTime - 0.25 && effectiveNow >= stopAt)) {
           setSegmentTime(Math.max(0, endTime - startTime));
           player.pause();
           return;
@@ -602,10 +627,16 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
       }
 
       const media = mediaRef.current;
-      if (!media) return;
+      if (!media) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
 
       const endTime = currentItem.endTime ?? (Number.isFinite(media.duration) ? media.duration : undefined);
-      if (endTime === undefined) return;
+      if (endTime === undefined) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
 
       const elapsed = Math.max(0, Math.min(endTime - startTime, media.currentTime - startTime));
       setSegmentTime(elapsed);
@@ -622,7 +653,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, isFinished, currentItem, mediaMode]);
+  }, [isPlaying, isFinished, currentItem, mediaMode, playbackSpeed]);
 
   const togglePlayPause = () => {
     if (mediaMode === 'video') {
@@ -860,10 +891,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     setCurrentIndex(0);
     setCorrectCount(0);
     setAnsweredCorrectly(emptyAnswered);
-    setIsMediaReady(false);
     setIsFinished(false);
     setYtError(null);
-    setYtReady(false);
     setHintsUsed(0);
     setCorrectionViewedItems(new Set());
     setPracticeItemRevealed(new Set());
@@ -1061,10 +1090,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         aria-valuenow={segmentTime}
       >
         <div
-          className="h-full bg-brand-accent rounded-full relative transition-[width] duration-100"
-          style={{ width: `${segmentDuration > 0 ? (segmentTime / segmentDuration) * 100 : 0}%` }}
+          className="h-full bg-brand-accent rounded-full relative"
+          style={{ width: `${segmentDuration > 0 ? Math.min(100, Math.max(0, (segmentTime / segmentDuration) * 100)) : 0}%` }}
         >
-          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-all pointer-events-none -mr-1.5 group-hover:scale-125"></div>
+          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-white rounded-full shadow transition-transform pointer-events-none -mr-1 group-hover:scale-125"></div>
         </div>
       </div>
       <span className="shrink-0 text-xs font-mono text-white/70 tabular-nums w-12">{formatSegmentTime(segmentDuration)}</span>

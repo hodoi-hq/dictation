@@ -140,17 +140,36 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   useEffect(() => {
     if (mediaMode !== 'video' || !isPlaying) return;
     let rafId = 0;
+    let lastRawYt = -1;
+    let anchorYt = 0;
+    let anchorWall = performance.now();
+
     const tick = () => {
       const player = ytPlayerRef.current;
-      if (!player) return;
-      setCurrentTime(player.getCurrentTime());
+      if (!player) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      const rawNow = player.getCurrentTime();
+      const nowMs = performance.now();
+      if (lastRawYt < 0 || Math.abs(rawNow - lastRawYt) > 0.005) {
+        lastRawYt = rawNow;
+        anchorYt = rawNow;
+        anchorWall = nowMs;
+      }
       const nextDuration = player.getDuration();
+      const effectiveDuration = nextDuration > 0 ? nextDuration : duration;
       if (nextDuration > 0) setDuration(nextDuration);
+      const smoothNow = anchorYt + ((nowMs - anchorWall) / 1000) * playbackSpeed;
+      const clamped = effectiveDuration > 0
+        ? Math.min(effectiveDuration, Math.max(0, smoothNow))
+        : Math.max(0, smoothNow);
+      setCurrentTime(clamped);
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [mediaMode, isPlaying]);
+  }, [mediaMode, isPlaying, playbackSpeed, duration]);
 
   useEffect(() => {
     return () => {

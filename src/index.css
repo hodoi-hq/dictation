@@ -496,6 +496,41 @@ body {
 :root[data-theme="light"] .glass-player .text-white {
   color: #FAF9F6;
 }
+:root[data-theme="light"] .glass-player .text-white\/80 {
+  color: rgba(250, 249, 246, 0.88);
+}
+:root[data-theme="light"] .glass-player .text-white\/75 {
+  color: rgba(250, 249, 246, 0.84);
+}
+:root[data-theme="light"] .glass-player .text-white\/70 {
+  color: rgba(250, 249, 246, 0.80);
+}
+:root[data-theme="light"] .glass-player .text-white\/35 {
+  color: rgba(250, 249, 246, 0.40);
+}
+:root[data-theme="light"] .glass-player .hover\:text-white:hover {
+  color: #FFFFFF;
+}
+:root[data-theme="light"] .glass-player .bg-white\/20 {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+:root[data-theme="light"] .glass-player .bg-white\/15 {
+  background-color: rgba(255, 255, 255, 0.20);
+}
+:root[data-theme="light"] .glass-player .bg-white\/10 {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+:root[data-theme="light"] .glass-player .bg-white\/5 {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+:root[data-theme="light"] .glass-player .border-white\/15,
+:root[data-theme="light"] .glass-player .border-white\/10 {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+:root[data-theme="light"] .glass-player select option {
+  background-color: #1C1B19;
+  color: #FAF9F6;
+}
 :root[data-theme="light"] .aspect-video .text-emerald-300 {
   color: #6EE7B7;
 }

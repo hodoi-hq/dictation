@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { VaultMetadata } from '../types';
 import type { HodoiSession } from '../services/hodoiAuth';
 import { VaultService } from '../services/vaultService';
-import { Bars3Icon, FolderOpenIcon, PlusIcon, UserCircleIcon, XMarkIcon } from './icons';
+import { Bars3Icon, FolderOpenIcon, MoonIcon, PlusIcon, SunIcon, UserCircleIcon, XMarkIcon } from './icons';
 
 export interface RecentVault {
   folderPath: string;
@@ -40,6 +40,36 @@ const AppShell: React.FC<AppShellProps> = ({
   children,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('dictation-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('dictation-theme', theme);
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+
+  const ThemeToggleButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      className="p-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
+      title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+    >
+      {theme === 'dark' ? <SunIcon className="w-4 h-4" /> : <MoonIcon className="w-4 h-4" />}
+    </button>
+  );
 
   useEffect(() => {
     if (focusMode) setMobileOpen(false);
@@ -92,14 +122,17 @@ const AppShell: React.FC<AppShellProps> = ({
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileOpen(false)}
-            className="lg:hidden p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
-            aria-label="Close navigation"
-          >
-            <XMarkIcon className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {ThemeToggleButton}
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="lg:hidden p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06]"
+              aria-label="Close navigation"
+            >
+              <XMarkIcon className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 pb-3 space-y-5">
@@ -247,10 +280,11 @@ const AppShell: React.FC<AppShellProps> = ({
             </button>
           )}
           <span className="text-sm font-semibold text-white tracking-tight">HODOI Dictation</span>
+          <div className="ml-auto">{ThemeToggleButton}</div>
         </div>
 
         {focusMode && (
-          <div className="hidden lg:flex items-center px-4 py-2 border-b border-white/[0.06] bg-[#050507]/70 shrink-0">
+          <div className="hidden lg:flex items-center justify-between px-4 py-2 border-b border-white/[0.06] bg-[#050507]/70 shrink-0">
             <button
               type="button"
               onClick={onToggleFocusMode}
@@ -258,6 +292,7 @@ const AppShell: React.FC<AppShellProps> = ({
             >
               Show Sidebar
             </button>
+            {ThemeToggleButton}
           </div>
         )}
 

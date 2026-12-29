@@ -18,13 +18,15 @@ import {
   PlusIcon,
   FolderOpenIcon,
   VideoCameraIcon,
-  MusicalNoteIcon
+  MusicalNoteIcon,
+  HeadphonesIcon,
+  XMarkIcon
 } from './icons';
 
 interface VaultPanelProps {
   metadata: VaultMetadata;
   vaultHandle: VaultHandle;
-  onStartPractice: (practiceSet: PracticeSet, mediaUrl: string | null, item: VaultItem) => void;
+  onStartPractice: (practiceSet: PracticeSet, mediaUrl: string | null, item: VaultItem, mode: 'dictation' | 'listen', startFresh?: boolean) => void;
   onBackToVaultSelector: () => void;
   onUpdateMetadata: (updatedMetadata: VaultMetadata) => void;
 }
@@ -39,6 +41,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   const [editingDisplayName, setEditingDisplayName] = useState(false);
   const [displayName, setDisplayName] = useState(metadata.folder_display_name);
   const [loadingItem, setLoadingItem] = useState<string | null>(null);
+  const [modePickerItem, setModePickerItem] = useState<VaultItem | null>(null);
+  const [launchingMode, setLaunchingMode] = useState<'dictation' | 'listen' | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
@@ -56,6 +60,18 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     setDisplayName(metadata.folder_display_name);
     setEditingDisplayName(false);
   }, [metadata.folder_path, metadata.folder_display_name]);
+
+  useEffect(() => {
+    if (!modePickerItem) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !loadingItem) {
+        setModePickerItem(null);
+        setLaunchingMode(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [modePickerItem, loadingItem]);
 
   const handleRescan = useCallback(async () => {
     setRescanLoading(true);
@@ -102,9 +118,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     setEditingDisplayName(false);
   }, [metadata.folder_display_name]);
 
-  const handleStartPracticeItem = useCallback(async (item: VaultItem) => {
+  const handleStartPracticeItem = useCallback(async (item: VaultItem, mode: 'dictation' | 'listen', startFresh = false) => {
     try {
       setLoadingItem(item.id);
+      setLaunchingMode(mode);
       const audioUrl = item.audio_file
         ? await VaultService.getFileUrl(vaultHandle, item.audio_file)
         : null;
@@ -114,12 +131,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
         items: srtItems,
         language
       };
-      onStartPractice(practiceSet, audioUrl, item);
+      setModePickerItem(null);
+      onStartPractice(practiceSet, audioUrl, item, mode, startFresh);
     } catch (error) {
       console.error('Error starting practice:', error);
       alert(`Failed to start practice: ${error instanceof Error ? error.message : 'Unknown error'}`);
     } finally {
       setLoadingItem(null);
+      setLaunchingMode(null);
     }
   }, [vaultHandle, metadata.folder_display_name, onStartPractice]);
 
@@ -232,7 +251,9 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
 
   const query = searchQuery.trim().toLowerCase();
   const filteredItems = metadata.items.filter(item => {
-    if (filter !== 'all' && item.status !== filter) return false;
+    const isCompleted = item.status === 'completed';
+    if (filter === 'completed' && !isCompleted) return false;
+    if (filter === 'pending' && isCompleted) return false;
     if (!query) return true;
     return [item.title || '', item.id, item.audio_file || '', item.subtitle_file]
       .some(value => value.toLowerCase().includes(query));
@@ -241,10 +262,13 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
   const stats = {
     total: metadata.items.length,
     completed: metadata.items.filter(item => item.status === 'completed').length,
-    pending: metadata.items.filter(item => item.status === 'pending').length
+    pending: metadata.items.filter(item => item.status !== 'completed').length
   };
   const completionRate = stats.total > 0 ? (stats.completed / stats.total) * 100 : 0;
   const isItemEditor = editingYouTube?.type === 'item';
+  const pickerDraft = modePickerItem?.draft && modePickerItem.draft.total_blocks > 0
+    ? modePickerItem.draft
+    : null;
 
   const renderDeltaChip = (label: string, value: number, suffix: string, goodWhenPositive: boolean) => {
     const rounded = value.toFixed(1);
@@ -473,10 +497,19 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             const latest = item.progress.latest;
             const delta = item.progress.delta_vs_previous;
             const title = item.title || item.id;
-            const statusLabel = item.status === 'completed' ? 'Completed' : 'Pending';
-            const statusBadgeClass = item.status === 'completed'
+            const draft = item.draft && item.draft.total_blocks > 0 ? item.draft : null;
+            const isInProgress = Boolean(draft && item.status !== 'completed');
+            const statusLabel = isInProgress
+              ? `In progress · ${draft!.answered_indices.length}/${draft!.total_blocks}`
+              : item.status === 'completed' ? 'Completed' : 'Pending';
+            const statusBadgeClass = isInProgress
+              ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+              : item.status === 'completed'
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
               : 'bg-black/55 text-white/75 border-white/10';
+            const draftProgressPct = draft
+              ? (Math.max(draft.answered_indices.length, draft.current_index) / draft.total_blocks) * 100
+              : 0;
             return (
               <div
                 key={item.id}
@@ -502,7 +535,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       YouTube
                     </span>
                     <button
-                      onClick={() => handleStartPracticeItem(item)}
+                      onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
                       className="absolute inset-0 z-10 flex items-end justify-end p-3 disabled:cursor-wait"
                       aria-label={`Start practice: ${title}`}
@@ -515,6 +548,14 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                         )}
                       </span>
                     </button>
+                    {draft && (
+                      <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 h-[3px] bg-black/50">
+                        <div
+                          className="h-full bg-brand-accent rounded-r-full transition-all duration-300"
+                          style={{ width: `${draftProgressPct}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="relative aspect-video rounded-xl overflow-hidden bg-black mb-3">
@@ -539,7 +580,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       Offline Audio
                     </span>
                     <button
-                      onClick={() => handleStartPracticeItem(item)}
+                      onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
                       className="absolute inset-0 z-10 flex items-end justify-end p-3 disabled:cursor-wait"
                       aria-label={`Start practice: ${title}`}
@@ -552,11 +593,24 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                         )}
                       </span>
                     </button>
+                    {draft && (
+                      <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 h-[3px] bg-black/50">
+                        <div
+                          className="h-full bg-brand-accent rounded-r-full transition-all duration-300"
+                          style={{ width: `${draftProgressPct}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
                 <div className="flex flex-col gap-3 flex-1 px-0.5 pb-0.5">
                   <h3 className="text-sm font-semibold text-white line-clamp-2" title={title}>{title}</h3>
+                  {draft && item.status === 'completed' && (
+                    <span className="inline-flex w-fit items-center rounded-full border border-brand-accent/30 bg-brand-accent/10 px-2 py-0.5 text-[10px] font-semibold text-brand-accent">
+                      Resuming {draft.current_index + 1}/{draft.total_blocks}
+                    </span>
+                  )}
 
                   {latest ? (
                     <div className="space-y-1.5">
@@ -595,7 +649,7 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
                       </button>
                     )}
                     <button
-                      onClick={() => handleStartPracticeItem(item)}
+                      onClick={() => setModePickerItem(item)}
                       disabled={loadingItem === item.id}
                       className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
@@ -616,6 +670,130 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {modePickerItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => {
+            if (!loadingItem) {
+              setModePickerItem(null);
+              setLaunchingMode(null);
+            }
+          }}
+        >
+          <div
+            className="max-w-lg w-full rounded-2xl border border-white/[0.08] bg-brand-elevated p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative w-24 shrink-0 aspect-video rounded-lg overflow-hidden bg-black border border-white/[0.06]">
+                {modePickerItem.youtube_video_id ? (
+                  <img
+                    src={`https://i.ytimg.com/vi/${modePickerItem.youtube_video_id}/hqdefault.jpg`}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                ) : (
+                  <>
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(56,189,248,0.22),transparent_55%),radial-gradient(circle_at_75%_80%,rgba(16,185,129,0.16),transparent_50%),linear-gradient(135deg,#141418,#050507)]" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <MusicalNoteIcon className="w-5 h-5 text-white/70" />
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <h4 className="text-sm font-semibold text-white truncate" title={modePickerItem.title || modePickerItem.id}>
+                  {modePickerItem.title || modePickerItem.id}
+                </h4>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+                    modePickerItem.status === 'completed'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+                      : 'bg-black/55 text-white/75 border-white/10'
+                  }`}>
+                    {modePickerItem.status === 'completed' ? 'Completed' : 'Pending'}
+                  </span>
+                  <span className="inline-flex items-center rounded-full border border-white/10 bg-black/40 px-2.5 py-0.5 text-[10px] font-semibold text-white/80">
+                    {modePickerItem.youtube_video_id ? 'YouTube' : 'Offline Audio'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!loadingItem) {
+                    setModePickerItem(null);
+                    setLaunchingMode(null);
+                  }
+                }}
+                disabled={Boolean(loadingItem)}
+                className="self-start p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
+                aria-label="Close"
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleStartPracticeItem(modePickerItem, 'dictation')}
+                disabled={Boolean(loadingItem)}
+                className="flex flex-col items-start gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.04] p-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-60 disabled:cursor-wait"
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span className="w-9 h-9 rounded-full bg-white/[0.08] flex items-center justify-center text-white">
+                    <PencilIcon className="w-4 h-4" />
+                  </span>
+                  {launchingMode === 'dictation' && <SpinnerIcon className="w-4 h-4 text-brand-accent" />}
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-white">
+                    {pickerDraft ? 'Resume Dictation' : 'Dictation'}
+                  </div>
+                  <p className="mt-1 text-xs text-brand-text-dim leading-relaxed">
+                    {pickerDraft
+                      ? `Continue from block ${pickerDraft.current_index + 1} of ${pickerDraft.total_blocks} (${pickerDraft.answered_indices.length} solved).`
+                      : 'Listen sentence by sentence, type what you hear, and track accuracy.'}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleStartPracticeItem(modePickerItem, 'listen')}
+                disabled={Boolean(loadingItem)}
+                className="flex flex-col items-start gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.04] p-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-60 disabled:cursor-wait"
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span className="w-9 h-9 rounded-full bg-white/[0.08] flex items-center justify-center text-white">
+                    <HeadphonesIcon className="w-4 h-4" />
+                  </span>
+                  {launchingMode === 'listen' && <SpinnerIcon className="w-4 h-4 text-brand-accent" />}
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-white">Listen Only</div>
+                  <p className="mt-1 text-xs text-brand-text-dim leading-relaxed">
+                    Play continuously with synced scrolling lyrics. Click any line to jump.
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {pickerDraft && (
+              <button
+                type="button"
+                onClick={() => handleStartPracticeItem(modePickerItem, 'dictation', true)}
+                disabled={Boolean(loadingItem)}
+                className="w-full px-4 py-2 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-semibold text-brand-text-dim hover:text-white disabled:opacity-50 disabled:cursor-wait transition-colors"
+              >
+                Start fresh from block 1
+              </button>
+            )}
+          </div>
         </div>
       )}
 

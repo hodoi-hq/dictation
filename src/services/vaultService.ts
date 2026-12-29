@@ -5,6 +5,7 @@ import { readDir, readFile, readTextFile, writeTextFile } from '@tauri-apps/plug
 import type {
   VaultMetadata,
   VaultItem,
+  VaultItemDraft,
   VaultScanResult,
   VaultProgressMetrics,
   VaultTrend,
@@ -591,6 +592,79 @@ export class VaultService {
   }
 
   /**
+   * Save an in-progress dictation draft for an item.
+   */
+  static updateItemDraft(
+    metadata: VaultMetadata,
+    itemId: string,
+    draft: VaultItemDraft
+  ): VaultMetadata {
+    const itemIndex = metadata.items.findIndex(item => item.id === itemId);
+    if (itemIndex === -1) return metadata;
+
+    const totalBlocks = Math.max(0, Math.floor(draft.total_blocks));
+    const currentIndex = totalBlocks > 0
+      ? Math.max(0, Math.min(Math.floor(draft.current_index), totalBlocks - 1))
+      : 0;
+    const answeredIndices = Array.from(new Set(
+      draft.answered_indices
+        .map(index => Math.floor(index))
+        .filter(index => Number.isFinite(index) && index >= 0 && index < totalBlocks)
+    )).sort((a, b) => a - b);
+    const now = new Date().toISOString();
+    const sanitized: VaultItemDraft = {
+      current_index: currentIndex,
+      total_blocks: totalBlocks,
+      answered_indices: answeredIndices,
+      hints_used: Math.max(0, Math.floor(draft.hints_used)),
+      accumulated_time_sec: Math.max(0, draft.accumulated_time_sec),
+      updated_at: draft.updated_at || now
+    };
+    const item = metadata.items[itemIndex];
+    const updatedItems = [...metadata.items];
+    updatedItems[itemIndex] = {
+      ...item,
+      status: item.status === 'completed' ? 'completed' : 'practicing',
+      draft: sanitized
+    };
+
+    return {
+      ...metadata,
+      updated_at: now,
+      items: updatedItems
+    };
+  }
+
+  /**
+   * Remove a saved dictation draft for an item.
+   */
+  static clearItemDraft(metadata: VaultMetadata, itemId: string): VaultMetadata {
+    const itemIndex = metadata.items.findIndex(item => item.id === itemId);
+    if (itemIndex === -1) return metadata;
+    const item = metadata.items[itemIndex];
+    if (!item.draft) return metadata;
+
+    let status = item.status;
+    if (item.status === 'practicing') {
+      status = item.progress.latest && item.progress.latest.accuracy_pct >= metadata.completion_rules.accuracy_pct_threshold
+        ? 'completed'
+        : 'pending';
+    }
+    const updatedItems = [...metadata.items];
+    updatedItems[itemIndex] = {
+      ...item,
+      status,
+      draft: undefined
+    };
+
+    return {
+      ...metadata,
+      updated_at: new Date().toISOString(),
+      items: updatedItems
+    };
+  }
+
+  /**
    * Update practice progress for an item
    */
   static updateItemProgress(
@@ -629,6 +703,7 @@ export class VaultService {
       ...item,
       last_practiced: now,
       status,
+      draft: undefined,
       progress: {
         ...item.progress,
         metric_type: language ? (language === 'english' ? 'WER' : 'CER') : item.progress.metric_type,

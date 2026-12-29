@@ -141,23 +141,39 @@ test('parseSubtitles parses standard Chinese SRT blocks with HH:MM:SS,mmm timest
 2
 00:00:02,000 --> 00:00:03,000
 谢谢
-Nǐ hǎo
+Xièxie
 
 3
 00:00:03,000 --> 00:00:04,000
+我是中国人
+Wǒ shì zhōngguó rén
+
+4
+00:00:04,000 --> 00:00:05,000
 再见
-Tạm biệt`);
+Tạm biệt
+
+5
+00:00:05,000 --> 00:00:06,000
+你好
+Xin chào`);
   assert.equal(language, 'chinese');
-  assert.equal(items.length, 3);
+  assert.equal(items.length, 5);
   assert.equal(items[0].text, '你好');
   assert.equal(items[0].reading, undefined);
   assert.equal(items[0].translation, undefined);
   assert.equal(items[1].text, '谢谢');
-  assert.equal(items[1].reading, 'Nǐ hǎo');
+  assert.equal(items[1].reading, 'Xièxie');
   assert.equal(items[1].translation, undefined);
-  assert.equal(items[2].text, '再见');
-  assert.equal(items[2].reading, undefined);
-  assert.equal(items[2].translation, 'Tạm biệt');
+  assert.equal(items[2].text, '我是中国人');
+  assert.equal(items[2].reading, 'Wǒ shì zhōngguó rén');
+  assert.equal(items[2].translation, undefined);
+  assert.equal(items[3].text, '再见');
+  assert.equal(items[3].reading, undefined);
+  assert.equal(items[3].translation, 'Tạm biệt');
+  assert.equal(items[4].text, '你好');
+  assert.equal(items[4].reading, undefined);
+  assert.equal(items[4].translation, 'Xin chào');
 });
 
 test('parseSubtitles parses WebVTT with BOM, header blocks, inline tags, entities and cue settings', () => {
@@ -325,6 +341,206 @@ test('VaultService.upsertYoutubeItem creates subtitle-only items and updates the
   assert.equal(updated.items[0].status, 'completed');
   assert.equal(updated.items[0].last_practiced, '2026-01-02T00:00:00.000Z');
   assert.deepEqual(updated.items[0].progress, progress);
+});
+
+test('VaultService.updateItemDraft sanitizes draft bounds and preserves completed status', () => {
+  const progress = {
+    metric_type: 'WER',
+    latest: null,
+    previous: null,
+    delta_vs_previous: null,
+    trend: 'none',
+  };
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [
+      {
+        id: 'pending-item',
+        audio_file: 'pending-item.mp3',
+        subtitle_file: 'pending-item.srt',
+        last_practiced: null,
+        status: 'pending',
+        progress,
+      },
+      {
+        id: 'completed-item',
+        audio_file: 'completed-item.mp3',
+        subtitle_file: 'completed-item.srt',
+        last_practiced: '2026-01-01T00:00:00.000Z',
+        status: 'completed',
+        progress,
+      },
+    ],
+  };
+  const updatedAt = '2026-01-02T00:00:00.000Z';
+
+  const updated = VaultService.updateItemDraft(metadata, 'pending-item', {
+    current_index: 99,
+    total_blocks: 5,
+    answered_indices: [3, 1, 1, -2, 5, 2.9],
+    hints_used: -3,
+    accumulated_time_sec: -5,
+    updated_at: updatedAt,
+  });
+
+  assert.equal(updated.items[0].status, 'practicing');
+  assert.deepEqual(updated.items[0].draft, {
+    current_index: 4,
+    total_blocks: 5,
+    answered_indices: [1, 2, 3],
+    hints_used: 0,
+    accumulated_time_sec: 0,
+    updated_at: updatedAt,
+  });
+  assert.equal(updated.items[1].status, 'completed');
+  assert.equal(metadata.items[0].status, 'pending');
+  assert.equal(metadata.items[0].draft, undefined);
+
+  const completed = VaultService.updateItemDraft(metadata, 'completed-item', {
+    current_index: 3,
+    total_blocks: 2,
+    answered_indices: [1],
+    hints_used: 2,
+    accumulated_time_sec: 12.5,
+    updated_at: updatedAt,
+  });
+  assert.equal(completed.items[1].status, 'completed');
+  assert.equal(completed.items[1].draft.current_index, 1);
+  assert.deepEqual(completed.items[1].draft.answered_indices, [1]);
+  assert.equal(completed.items[1].draft.hints_used, 2);
+  assert.equal(completed.items[1].draft.accumulated_time_sec, 12.5);
+
+  assert.equal(
+    VaultService.updateItemDraft(metadata, 'missing-item', {
+      current_index: 0,
+      total_blocks: 1,
+      answered_indices: [],
+      hints_used: 0,
+      accumulated_time_sec: 0,
+      updated_at: updatedAt,
+    }),
+    metadata,
+  );
+});
+
+test('VaultService.clearItemDraft removes draft and restores pending or completed status', () => {
+  const makeItem = (id, status, accuracy) => ({
+    id,
+    audio_file: `${id}.mp3`,
+    subtitle_file: `${id}.srt`,
+    last_practiced: null,
+    status,
+    progress: {
+      metric_type: 'WER',
+      latest: accuracy === null
+        ? null
+        : {
+            timestamp: '2026-01-01T00:00:00.000Z',
+            accuracy_pct: accuracy,
+            wer: 0,
+            time_sec: 10,
+            wpm: 20,
+            hints_used: 0,
+          },
+      previous: null,
+      delta_vs_previous: null,
+      trend: 'none',
+    },
+    draft: {
+      current_index: 1,
+      total_blocks: 3,
+      answered_indices: [0],
+      hints_used: 1,
+      accumulated_time_sec: 5,
+      updated_at: '2026-01-02T00:00:00.000Z',
+    },
+  });
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [
+      makeItem('draft-no-latest', 'practicing', null),
+      makeItem('draft-low', 'practicing', 50),
+      makeItem('draft-high', 'practicing', 95),
+    ],
+  };
+
+  const noLatest = VaultService.clearItemDraft(metadata, 'draft-no-latest');
+  assert.equal(noLatest.items[0].draft, undefined);
+  assert.equal(noLatest.items[0].status, 'pending');
+  assert.equal(metadata.items[0].draft.total_blocks, 3);
+
+  const low = VaultService.clearItemDraft(metadata, 'draft-low');
+  assert.equal(low.items[1].draft, undefined);
+  assert.equal(low.items[1].status, 'pending');
+
+  const high = VaultService.clearItemDraft(metadata, 'draft-high');
+  assert.equal(high.items[2].draft, undefined);
+  assert.equal(high.items[2].status, 'completed');
+
+  assert.equal(VaultService.clearItemDraft(metadata, 'missing-item'), metadata);
+});
+
+test('VaultService.updateItemProgress clears any existing draft when finishing a session', () => {
+  const metadata = {
+    version: 1,
+    folder_path: '/vaults/demo',
+    folder_display_name: 'Demo Vault',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    completion_rules: { accuracy_pct_threshold: 90 },
+    items: [
+      {
+        id: 'lesson-1',
+        audio_file: 'lesson-1.mp3',
+        subtitle_file: 'lesson-1.srt',
+        last_practiced: null,
+        status: 'practicing',
+        progress: {
+          metric_type: 'WER',
+          latest: null,
+          previous: null,
+          delta_vs_previous: null,
+          trend: 'none',
+        },
+        draft: {
+          current_index: 2,
+          total_blocks: 4,
+          answered_indices: [0, 1],
+          hints_used: 1,
+          accumulated_time_sec: 30,
+          updated_at: '2026-01-02T00:00:00.000Z',
+        },
+      },
+    ],
+  };
+
+  const finished = VaultService.updateItemProgress(
+    metadata,
+    'lesson-1',
+    {
+      timestamp: '2026-01-03T00:00:00.000Z',
+      accuracy_pct: 100,
+      wer: 0,
+      time_sec: 45,
+      wpm: 30,
+      hints_used: 1,
+    },
+    'english',
+  );
+
+  assert.equal(finished.items[0].status, 'completed');
+  assert.equal(finished.items[0].draft, undefined);
+  assert.equal(metadata.items[0].draft.current_index, 2);
 });
 
 test('VaultService.renameRecentVault and removeRecentVault update recent vaults and cached metadata', () => {

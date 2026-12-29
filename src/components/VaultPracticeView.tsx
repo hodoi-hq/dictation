@@ -18,15 +18,12 @@ import {
   TrophyIcon,
   SpeakerWaveIcon,
   SpeakerXMarkIcon,
-  AnimatedCheckIcon,
-  AnimatedXMarkIcon,
   SpinnerIcon,
   ClockIcon,
   CheckCircleIcon,
   SignalIcon,
   ArrowLeftIcon
 } from './icons';
-import FullAudioLyricsView from './FullAudioLyricsView';
 import { playSound, correctSoundOptions, incorrectSoundOptions, CorrectSoundName, IncorrectSoundName } from '../assets/sounds';
 import { recordPracticeSession } from '../services/activityService';
 import type { HodoiSession } from '../services/hodoiAuth';
@@ -43,6 +40,8 @@ interface VaultPracticeViewProps {
   onActivityQueued: () => void;
   onReset: () => void;
   onUpdateVaultMetadata: (updatedMetadata: VaultMetadata) => void;
+  onSwitchToListen: () => void;
+  startFresh?: boolean;
   focusMode: boolean;
   onToggleFocusMode: () => void;
 }
@@ -161,10 +160,25 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   onActivityQueued,
   onReset,
   onUpdateVaultMetadata,
+  onSwitchToListen,
+  startFresh = false,
   focusMode,
   onToggleFocusMode
 }) => {
   const videoId = vaultItem.youtube_video_id;
+  const initialDraft = !startFresh
+    && vaultItem.draft
+    && vaultItem.draft.total_blocks === practiceSet.items.length
+    && vaultItem.draft.total_blocks > 0
+    ? vaultItem.draft
+    : null;
+  const initialAnsweredIndices = initialDraft
+    ? Array.from(new Set(
+        initialDraft.answered_indices.filter(
+          index => Number.isInteger(index) && index >= 0 && index < practiceSet.items.length
+        )
+      ))
+    : [];
   const hasLocalAudio = Boolean(mediaUrl);
   const [mediaMode, setMediaMode] = useState<'video' | 'audio'>(() =>
     videoId ? 'video' : 'audio'
@@ -173,19 +187,24 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const [ytReady, setYtReady] = useState(false);
   const [ytError, setYtError] = useState<string | null>(null);
 
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() => (
+    initialDraft
+      ? Math.max(0, Math.min(Math.floor(initialDraft.current_index), practiceSet.items.length - 1))
+      : 0
+  ));
   const [userInput, setUserInput] = useState('');
   const [diff, setDiff] = useState<DiffSegment[] | null>(null);
   const [isCorrect, setIsCorrect] = useState(false);
-  const [answeredCorrectly, setAnsweredCorrectly] = useState(new Set<number>());
-  const [correctCount, setCorrectCount] = useState(0);
+  const [answeredCorrectly, setAnsweredCorrectly] = useState<Set<number>>(() => new Set(initialAnsweredIndices));
+  const [correctCount, setCorrectCount] = useState(() => initialAnsweredIndices.length);
   const [showAnswer, setShowAnswer] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
-  const [selectedReviewIndex, setSelectedReviewIndex] = useState<number | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [inputStatus, setInputStatus] = useState<'default' | 'correct' | 'incorrect'>('default');
   const [isChecking, setIsChecking] = useState(false);
-  const [hintsUsed, setHintsUsed] = useState(0);
+  const [hintsUsed, setHintsUsed] = useState(() => (
+    initialDraft ? Math.max(0, Math.floor(initialDraft.hints_used)) : 0
+  ));
   const [hintUsedItems, setHintUsedItems] = useState(new Set<number>());
   const [correctionViewedItems, setCorrectionViewedItems] = useState(new Set<number>());
   const [practiceItemRevealed, setPracticeItemRevealed] = useState(new Set<number>());
@@ -203,11 +222,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const [isMediaReady, setIsMediaReady] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
-  const [isPlayingFullAudio, setIsPlayingFullAudio] = useState(false);
-  const [fullAudioCurrentTime, setFullAudioCurrentTime] = useState(0);
-  const [fullAudioDuration, setFullAudioDuration] = useState(0);
-  const [hasPlayedFullAudio, setHasPlayedFullAudio] = useState(false);
-
   const mediaRef = useRef<HTMLAudioElement>(null);
   const ytPlayerRef = useRef<YoutubeDictationPlayerHandle>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -215,7 +229,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const feedbackRef = useRef<HTMLDivElement>(null);
   const cueListRef = useRef<HTMLDivElement>(null);
   const playRequestRef = useRef(0);
   const ytSeekPendingRef = useRef<{ until: number; target: number } | null>(null);
@@ -227,9 +240,96 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
 
   const practiceStartTime = useRef<Date | null>(null);
   const practiceSessionStartTime = useRef<Date | null>(null);
-  const accumulatedTime = useRef(0);
+  const accumulatedTime = useRef(initialDraft ? Math.max(0, initialDraft.accumulated_time_sec) : 0);
   const isTrackingTime = useRef(false);
   const completionIdRef = useRef(newCompletionId());
+
+  const draftStateRef = useRef({
+    currentIndex,
+    answeredCorrectly,
+    hintsUsed,
+    isFinished,
+    vaultMetadata,
+  });
+  draftStateRef.current = {
+    currentIndex,
+    answeredCorrectly,
+    hintsUsed,
+    isFinished,
+    vaultMetadata,
+  };
+
+  const draftContextRef = useRef({
+    totalBlocks: practiceSet.items.length,
+    itemId: vaultItem.id,
+    vaultHandle,
+    onUpdateVaultMetadata,
+  });
+  draftContextRef.current = {
+    totalBlocks: practiceSet.items.length,
+    itemId: vaultItem.id,
+    vaultHandle,
+    onUpdateVaultMetadata,
+  };
+
+  const persistDraft = useCallback((overrides?: {
+    currentIndex?: number;
+    answeredCorrectly?: Set<number>;
+    hintsUsed?: number;
+  }) => {
+    const state = draftStateRef.current;
+    if (state.isFinished) return;
+
+    const nextIndex = overrides?.currentIndex ?? state.currentIndex;
+    const nextAnswered = overrides?.answeredCorrectly ?? state.answeredCorrectly;
+    const nextHints = overrides?.hintsUsed ?? state.hintsUsed;
+    if (!(nextIndex > 0 || nextAnswered.size > 0 || nextHints > 0)) return;
+
+    const context = draftContextRef.current;
+    const liveSegment = isTrackingTime.current && practiceStartTime.current
+      ? Math.max(0, (Date.now() - practiceStartTime.current.getTime()) / 1000)
+      : 0;
+    const elapsedSec = Math.max(0, accumulatedTime.current + liveSegment);
+    const updated = VaultService.updateItemDraft(state.vaultMetadata, context.itemId, {
+      current_index: nextIndex,
+      total_blocks: context.totalBlocks,
+      answered_indices: Array.from(nextAnswered).sort((a, b) => a - b),
+      hints_used: nextHints,
+      accumulated_time_sec: elapsedSec,
+      updated_at: new Date().toISOString(),
+    });
+
+    draftStateRef.current = {
+      ...state,
+      currentIndex: nextIndex,
+      answeredCorrectly: nextAnswered,
+      hintsUsed: nextHints,
+      vaultMetadata: updated,
+    };
+    context.onUpdateVaultMetadata(updated);
+    VaultService.saveVaultMetadata(context.vaultHandle, updated).catch((error) => {
+      console.error('Error saving dictation draft:', error);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!startFresh || !vaultItem.draft) return;
+    const updated = VaultService.clearItemDraft(vaultMetadata, vaultItem.id);
+    if (updated === vaultMetadata) return;
+    onUpdateVaultMetadata(updated);
+    VaultService.saveVaultMetadata(vaultHandle, updated).catch((error) => {
+      console.error('Error clearing dictation draft:', error);
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => persistDraft();
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      persistDraft();
+    };
+  }, [persistDraft]);
 
   const startTimeTracking = useCallback(() => {
     if (isTrackingTime.current) return;
@@ -348,15 +448,6 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
       textareaRef.current?.focus();
     }
   }, [currentIndex, isFinished]);
-
-  useEffect(() => {
-    if (diff) {
-      const timer = setTimeout(() => {
-        feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [diff]);
 
   useEffect(() => {
     const container = cueListRef.current;
@@ -607,21 +698,24 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     if (wasCorrect) {
       if (!isMuted) playSound('correct', correctSound);
       setInputStatus('correct');
+      let newSet = answeredCorrectly;
       if (!answeredCorrectly.has(currentIndex)) {
-        const newSet = new Set(answeredCorrectly).add(currentIndex);
+        newSet = new Set(answeredCorrectly).add(currentIndex);
         setAnsweredCorrectly(newSet);
         setCorrectCount(newSet.size);
       }
       setShowAnswer(true);
+      persistDraft({ answeredCorrectly: newSet });
     } else {
       if (!isMuted) playSound('incorrect', incorrectSound);
       setInputStatus('incorrect');
     }
     setIsChecking(false);
-  }, [userInput, correctAnswer, currentIndex, answeredCorrectly, isMuted, correctSound, incorrectSound]);
+  }, [userInput, correctAnswer, currentIndex, answeredCorrectly, isMuted, correctSound, incorrectSound, persistDraft]);
 
   const handleNext = () => {
     if (currentIndex < practiceSet.items.length - 1) {
+      persistDraft({ currentIndex: currentIndex + 1 });
       setCurrentIndex(prev => prev + 1);
       resetQuestionState();
     } else {
@@ -630,7 +724,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   };
 
   const handleFinishPractice = useCallback(async () => {
-    if (!practiceSessionStartTime.current || isFinished) return;
+    if (!practiceSessionStartTime.current || isFinished || draftStateRef.current.isFinished) return;
+    draftStateRef.current = { ...draftStateRef.current, isFinished: true };
 
     ytPlayerRef.current?.pause();
     mediaRef.current?.pause();
@@ -728,18 +823,30 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     ytPlayerRef.current?.pause();
     setIsPlaying(false);
     setSegmentTime(0);
-    setIsPlayingFullAudio(false);
-    setFullAudioCurrentTime(0);
-    setHasPlayedFullAudio(false);
   };
 
   const handleStartOver = () => {
+    const currentMetadata = draftStateRef.current.vaultMetadata;
+    const updated = VaultService.clearItemDraft(currentMetadata, vaultItem.id);
+    if (updated !== currentMetadata) {
+      onUpdateVaultMetadata(updated);
+      VaultService.saveVaultMetadata(vaultHandle, updated).catch((error) => {
+        console.error('Error clearing dictation draft:', error);
+      });
+    }
+    const emptyAnswered = new Set<number>();
+    draftStateRef.current = {
+      currentIndex: 0,
+      answeredCorrectly: emptyAnswered,
+      hintsUsed: 0,
+      isFinished: false,
+      vaultMetadata: updated,
+    };
     setCurrentIndex(0);
     setCorrectCount(0);
-    setAnsweredCorrectly(new Set());
+    setAnsweredCorrectly(emptyAnswered);
     setIsMediaReady(false);
     setIsFinished(false);
-    setSelectedReviewIndex(null);
     setYtError(null);
     setYtReady(false);
     setHintsUsed(0);
@@ -757,9 +864,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
       playCurrentSegment();
       return;
     }
+    persistDraft({ currentIndex: index });
     setCurrentIndex(index);
     resetQuestionState();
-  }, [currentIndex, playCurrentSegment, resetQuestionState]);
+  }, [currentIndex, playCurrentSegment, resetQuestionState, persistDraft]);
 
   const handleRevealPracticeItem = useCallback((index: number) => {
     setHintsUsed(prev => prev + 1);
@@ -836,103 +944,35 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     return () => window.removeEventListener('keydown', handleKeyPress);
   }, [isCorrect, showAnswer, handleCheckAnswer, handleNext, playCurrentSegment, seekAudio, isChecking, handleShowHint]);
 
-  useEffect(() => {
-    const media = mediaRef.current;
-    if (!media || !isFinished) return;
-
-    const handleLoadedMetadata = () => {
-      setFullAudioDuration(media.duration);
-    };
-    const handleTimeUpdate = () => {
-      setFullAudioCurrentTime(media.currentTime);
-    };
-    const handlePlay = () => {
-      setIsPlayingFullAudio(true);
-    };
-    const handlePause = () => {
-      setIsPlayingFullAudio(false);
-    };
-    const handleEnded = () => {
-      setIsPlayingFullAudio(false);
-      setFullAudioCurrentTime(0);
-      media.currentTime = 0;
-      setHasPlayedFullAudio(false);
-    };
-
-    media.addEventListener('loadedmetadata', handleLoadedMetadata);
-    media.addEventListener('timeupdate', handleTimeUpdate);
-    media.addEventListener('play', handlePlay);
-    media.addEventListener('pause', handlePause);
-    media.addEventListener('ended', handleEnded);
-
-    if (media.duration && !isNaN(media.duration)) {
-      setFullAudioDuration(media.duration);
-    }
-
-    return () => {
-      media.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      media.removeEventListener('timeupdate', handleTimeUpdate);
-      media.removeEventListener('play', handlePlay);
-      media.removeEventListener('pause', handlePause);
-      media.removeEventListener('ended', handleEnded);
-    };
-  }, [isFinished]);
-
-  const playFullAudio = useCallback(() => {
-    const media = mediaRef.current;
-    if (!media) return;
-
-    if (!hasPlayedFullAudio) {
-      media.currentTime = 0;
-      setHasPlayedFullAudio(true);
-    }
-
-    media.muted = isMuted;
-    media.volume = isMuted ? 0 : volume;
-    media.playbackRate = playbackSpeed;
-
-    media.play().catch(e => {
-      console.error('Full audio playback failed:', e);
-      setIsPlayingFullAudio(false);
-    });
-  }, [isMuted, volume, playbackSpeed, hasPlayedFullAudio]);
-
-  const pauseFullAudio = useCallback(() => {
-    const media = mediaRef.current;
-    if (!media) return;
-    media.pause();
-    setIsPlayingFullAudio(false);
-  }, []);
-
-  const toggleFullAudioPlayback = useCallback(() => {
-    if (isPlayingFullAudio) pauseFullAudio();
-    else playFullAudio();
-  }, [isPlayingFullAudio, playFullAudio, pauseFullAudio]);
-
   let textareaBorderClass = 'border-white/10 focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/20';
   if (inputStatus === 'correct') textareaBorderClass = 'border-brand-success ring-2 ring-brand-success/30';
   else if (inputStatus === 'incorrect') textareaBorderClass = 'border-brand-error ring-2 ring-brand-error/30';
 
-  const handleLyricsSeek = useCallback((time: number) => {
-    const media = mediaRef.current;
-    if (!media) return;
-    media.currentTime = time;
-    setFullAudioCurrentTime(time);
-    setHasPlayedFullAudio(true);
-    if (media.paused) {
-      media.play().catch(e => console.error('Playback failed:', e));
+  const pauseMedia = () => {
+    mediaRef.current?.pause();
+    ytPlayerRef.current?.pause();
+    setIsPlaying(false);
+  };
+
+  const handleLeavePractice = () => {
+    persistDraft();
+    pauseMedia();
+    onReset();
+  };
+
+  const handleSwitchToListen = () => {
+    persistDraft();
+    pauseMedia();
+    onSwitchToListen();
+  };
+
+  const handleShowAnswer = () => {
+    if (!showAnswer && !correctionViewedItems.has(currentIndex)) {
+      setHintsUsed(prev => prev + 1);
+      setCorrectionViewedItems(prev => new Set(prev).add(currentIndex));
     }
-  }, []);
-
-  const handleLyricsVolumeChange = useCallback((newVolume: number) => {
-    setVolume(newVolume);
-    if (newVolume > 0) setIsMuted(false);
-  }, []);
-
-  const handleLyricsSpeedChange = useCallback((newSpeed: number) => {
-    setPlaybackSpeed(newSpeed);
-    if (mediaRef.current) mediaRef.current.playbackRate = newSpeed;
-  }, []);
+    setShowAnswer(true);
+  };
 
   if (isFinished) {
     const finalAccuracy = (correctCount / practiceSet.items.length) * 100;
@@ -940,26 +980,22 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
     const isCompleted = updatedVaultItem?.status === 'completed';
 
     return (
-      <div className="space-y-6">
-        {mediaUrl && (
-          <audio ref={mediaRef} src={mediaUrl} onCanPlay={() => setIsMediaReady(true)} className="hidden" />
-        )}
-
-        <div className="text-center animate-pop-in">
-          <div className="flex items-center justify-center gap-3 mb-2">
+      <div className="min-h-full flex items-center justify-center py-6">
+        <div className="w-full max-w-xl rounded-2xl border border-white/[0.08] bg-white/[0.035] p-8 text-center space-y-5 shadow-2xl animate-pop-in">
+          <div className="flex flex-col items-center gap-2">
             <TrophyIcon className="w-10 h-10 text-brand-warning" />
-            <div>
-              <h2 className="text-2xl font-bold text-white">Practice Complete!</h2>
-              <p className="text-brand-text-dim text-sm" title={practiceSet.name}>{practiceSet.name}</p>
-            </div>
+            <h2 className="text-2xl font-bold text-white">Practice Complete!</h2>
+            <p className="text-brand-text-dim text-sm truncate max-w-full" title={practiceSet.name}>
+              {vaultItem.title || vaultItem.id}
+            </p>
           </div>
           <div className="flex items-center justify-center gap-4 text-lg">
-            <span className="text-brand-success font-bold text-3xl">{finalAccuracy.toFixed(1)}%</span>
+            <span className="text-brand-success font-bold text-4xl">{finalAccuracy.toFixed(1)}%</span>
             <span className="text-brand-text-dim">•</span>
             <span className="text-brand-text">{correctCount}/{practiceSet.items.length} correct</span>
           </div>
 
-          <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.04] border border-white/[0.08]">
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/[0.04] border border-white/[0.08]">
             {isCompleted ? (
               <>
                 <CheckCircleIcon className="w-5 h-5 text-brand-success" />
@@ -973,148 +1009,90 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                 </span>
               </>
             )}
-            {hintsUsed > 0 && (
-              <span className="text-brand-text-dim text-xs ml-2">({hintsUsed} hints)</span>
-            )}
+            <span className="text-brand-text-dim text-xs ml-1">{hintsUsed} hints</span>
           </div>
-        </div>
 
-        {mediaUrl ? (
-          <FullAudioLyricsView
-            items={practiceSet.items}
-            isEnglishMode={isEnglishMode}
-            currentTime={fullAudioCurrentTime}
-            duration={fullAudioDuration}
-            isPlaying={isPlayingFullAudio}
-            isMuted={isMuted}
-            volume={volume}
-            volumeBoost={volumeBoost}
-            playbackSpeed={playbackSpeed}
-            onTogglePlayback={toggleFullAudioPlayback}
-            onSeek={handleLyricsSeek}
-            onToggleMute={toggleMute}
-            onVolumeChange={handleLyricsVolumeChange}
-            onSpeedChange={handleLyricsSpeedChange}
-            onCycleVolumeBoost={cycleVolumeBoost}
-          />
-        ) : videoId ? (
-          <div className="w-full max-w-2xl mx-auto rounded-2xl border border-white/[0.07] bg-white/[0.035] overflow-hidden shadow-2xl">
-            <div className="border-b border-white/[0.06] px-5 py-4">
-              <h3 className="text-sm font-semibold text-brand-accent uppercase tracking-widest">Transcript Review</h3>
-              <p className="mt-1 text-xs text-brand-text-dim">
-                Subtitles-only YouTube item — no local audio file was downloaded.
-              </p>
-            </div>
-            <div className="max-h-[50vh] overflow-y-auto p-4 space-y-2">
-              {practiceSet.items.map((item, index) => {
-                const isSelected = selectedReviewIndex === index;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => setSelectedReviewIndex(isSelected ? null : index)}
-                    className={`w-full text-left rounded-xl border p-3 transition-colors ${
-                      isSelected
-                        ? 'border-brand-accent/40 bg-brand-accent/10'
-                        : 'border-white/[0.06] bg-black/30 hover:border-white/10 hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <span className="shrink-0 font-mono text-[11px] text-brand-text-dim tabular-nums mt-0.5">
-                        {formatCueTime(item.startTime)}
-                      </span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-base font-semibold text-white">{item.text}</span>
-                        {item.reading && (
-                          <span className="block text-sm text-brand-text-dim font-mono mt-1">{item.reading}</span>
-                        )}
-                        {item.translation && (
-                          <span className="block text-sm text-brand-text-dim mt-1">{item.translation}</span>
-                        )}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <button
+              onClick={handleSwitchToListen}
+              className="px-6 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-semibold transition-colors text-white"
+            >
+              Listen Only
+            </button>
+            <button onClick={handleStartOver} className="px-6 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors">
+              Practice Again
+            </button>
+            <button onClick={handleLeavePractice} className="px-6 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-semibold transition-colors text-white">
+              Back to Vault
+            </button>
           </div>
-        ) : null}
-
-        <div className="flex justify-center gap-4 pt-2">
-          <button onClick={handleStartOver} className="px-6 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 transition-colors">
-            Practice Again
-          </button>
-          <button onClick={onReset} className="px-6 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-semibold transition-colors text-white">
-            Back to Vault
-          </button>
         </div>
       </div>
     );
   }
 
   const isVideoActive = mediaMode === 'video' && Boolean(videoId);
+  const feedbackSurfaceClass = !diff
+    ? showHint && hintText
+      ? 'bg-amber-500/10 border-amber-500/30'
+      : 'bg-black/25 border-white/[0.06]'
+    : isCorrect
+    ? 'bg-emerald-950/35 border-emerald-500/30'
+    : !showAnswer
+    ? 'bg-rose-950/25 border-rose-500/30'
+    : 'bg-black/40 border-brand-accent/35';
 
   const MediaPlayerControls = (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-3">
-        <button
-          onClick={togglePlayPause}
-          className="shrink-0 w-10 h-10 flex items-center justify-center bg-white text-black rounded-full hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-brand-accent"
-          aria-label={isPlaying ? 'Pause media' : 'Play media'}
+    <div className="flex items-center gap-3">
+      <button
+        onClick={togglePlayPause}
+        className="shrink-0 w-9 h-9 flex items-center justify-center bg-white text-black rounded-full hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-brand-accent"
+        aria-label={isPlaying ? 'Pause media' : 'Play media'}
+      >
+        {isPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4 ml-0.5" />}
+      </button>
+      <span className="shrink-0 text-xs font-mono text-brand-text-dim tabular-nums w-12 text-right">{formatSegmentTime(segmentTime)}</span>
+      <div
+        ref={progressBarRef}
+        onClick={handleSeek}
+        className="flex-1 min-w-0 h-1.5 bg-white/[0.08] rounded-full cursor-pointer group"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={segmentDuration}
+        aria-valuenow={segmentTime}
+      >
+        <div
+          className="h-full bg-brand-accent rounded-full relative transition-[width] duration-100"
+          style={{ width: `${segmentDuration > 0 ? (segmentTime / segmentDuration) * 100 : 0}%` }}
         >
-          {isPlaying ? <PauseIcon className="w-5 h-5" /> : <PlayIcon className="w-5 h-5 ml-0.5" />}
-        </button>
-        <div className="flex items-center gap-2.5 w-full">
-          <span className="text-xs font-mono text-brand-text-dim tabular-nums w-12 text-right">{formatSegmentTime(segmentTime)}</span>
-          <div
-            ref={progressBarRef}
-            onClick={handleSeek}
-            className="w-full h-1.5 bg-white/[0.08] rounded-full cursor-pointer group"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={segmentDuration}
-            aria-valuenow={segmentTime}
-          >
-            <div
-              className="h-full bg-brand-accent rounded-full relative transition-[width] duration-100"
-              style={{ width: `${segmentDuration > 0 ? (segmentTime / segmentDuration) * 100 : 0}%` }}
-            >
-              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-all pointer-events-none -mr-1.5 group-hover:scale-125"></div>
-            </div>
-          </div>
-          <span className="text-xs font-mono text-brand-text-dim tabular-nums w-12">{formatSegmentTime(segmentDuration)}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={toggleMute}
-            className="p-1.5 hover:bg-white/[0.06] rounded-full text-brand-text-dim hover:text-white transition-colors"
-            aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
-          >
-            {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-5 h-5" /> : <SpeakerWaveIcon className="w-5 h-5" />}
-          </button>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={volume}
-            onChange={handleVolumeChange}
-            className="w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
-            aria-label="Volume control"
-          />
+          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-all pointer-events-none -mr-1.5 group-hover:scale-125"></div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-brand-text-dim font-mono">
-        <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> Replay</span>
-        <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> Seek ±1s</span>
-        <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+/</kbd> Hint</span>
+      <span className="shrink-0 text-xs font-mono text-brand-text-dim tabular-nums w-12">{formatSegmentTime(segmentDuration)}</span>
+      <div className="shrink-0 flex items-center gap-2">
+        <button
+          onClick={toggleMute}
+          className="p-1.5 hover:bg-white/[0.06] rounded-full text-brand-text-dim hover:text-white transition-colors"
+          aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+        >
+          {isMuted || volume === 0 ? <SpeakerXMarkIcon className="w-5 h-5" /> : <SpeakerWaveIcon className="w-5 h-5" />}
+        </button>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value={volume}
+          onChange={handleVolumeChange}
+          className="w-20 md:w-24 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
+          aria-label="Volume control"
+        />
       </div>
     </div>
   );
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3 lg:h-full">
       {mediaUrl && (
         <audio
           ref={mediaRef}
@@ -1133,32 +1111,45 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         />
       )}
       {mediaError && (
-        <div className="p-3 rounded-2xl bg-rose-950/40 border border-rose-500/40 text-sm text-rose-200">
+        <div className="shrink-0 p-3 rounded-2xl bg-rose-950/40 border border-rose-500/40 text-sm text-rose-200">
           {mediaError}
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex flex-col gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
-              onClick={onReset}
+              onClick={handleLeavePractice}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-brand-text-dim hover:text-white transition-colors shrink-0"
             >
               <ArrowLeftIcon className="w-4 h-4" />
               Vault
             </button>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-semibold text-white truncate" title={practiceSet.name}>
-                {vaultItem.title || vaultItem.id}
-              </h2>
-            </div>
+            <h2 className="text-sm sm:text-base font-semibold text-white truncate" title={practiceSet.name}>
+              {vaultItem.title || vaultItem.id}
+            </h2>
             <span className="shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs font-mono text-brand-text tabular-nums">
               {currentIndex + 1} / {practiceSet.items.length}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleSwitchToListen}
+              className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+              title="Play continuously with synced lyrics"
+            >
+              Listen Only
+            </button>
+            {isVideoActive && (
+              <button
+                onClick={() => setShowVideo(prev => !prev)}
+                className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
+              >
+                {showVideo ? 'Hide Video' : 'Show Video'}
+              </button>
+            )}
             {videoId && hasLocalAudio && (
               <div className="flex items-center rounded-full border border-white/[0.08] bg-white/[0.04] p-1 text-xs">
                 <button
@@ -1291,18 +1282,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch lg:flex-1 lg:min-h-0">
+        <div className="lg:col-span-8 xl:col-span-9 flex flex-col gap-3 min-w-0 lg:min-h-0 lg:overflow-y-auto">
           {isVideoActive && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-end">
-                <button
-                  onClick={() => setShowVideo(prev => !prev)}
-                  className="px-3 py-1.5 rounded-full text-xs border border-white/[0.08] bg-white/[0.04] text-brand-text-dim hover:text-white hover:border-white/20 transition-colors"
-                >
-                  {showVideo ? 'Hide Video' : 'Show Video'}
-                </button>
-              </div>
+            <div className="shrink-0 space-y-2">
               {ytError && (
                 <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200 flex flex-wrap items-center justify-between gap-3">
                   <span>{ytError}</span>
@@ -1317,8 +1300,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                 </div>
               )}
               <div
-                className={showVideo ? 'w-full mx-auto' : 'hidden'}
-                style={{ maxWidth: 'min(48rem, calc(40vh * 16 / 9))' }}
+                className={showVideo ? 'w-full mx-auto shrink-0' : 'hidden'}
+                style={{ maxWidth: 'min(42rem, calc(33vh * 16 / 9))' }}
               >
                 <div className="rounded-2xl overflow-hidden bg-black shadow-[0_24px_64px_rgba(0,0,0,0.75)] ring-1 ring-white/10">
                   <YoutubeDictationPlayer
@@ -1336,11 +1319,11 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             </div>
           )}
 
-          <div className="rounded-2xl bg-white/[0.04] backdrop-blur-md border border-white/[0.08] px-5 py-3.5">
+          <div className="shrink-0 rounded-2xl bg-white/[0.04] backdrop-blur-md border border-white/[0.08] px-4 py-2.5">
             {MediaPlayerControls}
           </div>
 
-          <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] p-5 space-y-4">
+          <div className="shrink-0 rounded-2xl bg-white/[0.035] border border-white/[0.07] p-4 space-y-3">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-sm text-brand-text-dim">
                 {isEnglishMode ? 'Listen and type what you hear:' : 'Listen and type the Hanzi:'}
@@ -1348,7 +1331,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               {hintText && (
                 <button
                   onClick={handleShowHint}
-                  className="flex items-center gap-2 text-sm text-brand-text-dim hover:text-white transition-colors"
+                  className="flex items-center gap-2 text-xs text-brand-text-dim hover:text-white transition-colors"
                   title="Toggle Hint (Alt + /)"
                 >
                   {showHint ? <EyeSlashIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
@@ -1360,83 +1343,84 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               )}
             </div>
 
-            {showHint && hintText && (
-              <div className="animate-fade-in bg-black/40 border border-white/[0.08] p-4 rounded-xl">
-                <p className="text-2xl text-white font-semibold">{hintText}</p>
-              </div>
-            )}
-
             <textarea
               ref={textareaRef}
               value={userInput}
               onChange={(e) => setUserInput(e.target.value)}
               placeholder={isEnglishMode ? 'Type English dictation here...' : 'Type Chinese dictation here...'}
               disabled={isCorrect || showAnswer}
-              rows={3}
-              className={`w-full bg-black/50 border rounded-xl p-4 text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-y transition-all duration-200 ${textareaBorderClass} disabled:opacity-60 disabled:cursor-not-allowed`}
+              rows={2}
+              className={`w-full bg-black/50 border rounded-xl px-3.5 py-2.5 text-base sm:text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-none transition-all duration-200 ${textareaBorderClass} disabled:opacity-60 disabled:cursor-not-allowed`}
             />
 
-            {diff && (
-              <div ref={feedbackRef} className="animate-pop-in space-y-3">
-                <div className={`flex items-center gap-3 p-3.5 rounded-xl border ${
-                  isCorrect ? 'bg-emerald-950/40 border-emerald-500/30 text-brand-success' : 'bg-rose-950/40 border-rose-500/30 text-brand-error'
-                }`}>
-                  {isCorrect ? <AnimatedCheckIcon className="w-6 h-6" /> : <AnimatedXMarkIcon className="w-6 h-6" />}
-                  <span className="text-lg font-bold">{isCorrect ? 'Correct!' : 'Needs improvement'}</span>
-                </div>
-
-                {!isCorrect && !showAnswer ? (
-                  <div>
-                    <PartialFeedback correct={correctAnswer} userInput={userInput} />
-                    <p className="text-sm text-brand-text-dim text-center mt-2">
-                      Correctly placed characters are shown. Keep trying or show the full answer.
-                    </p>
+            <div className={`h-[88px] rounded-xl border px-4 py-2.5 flex flex-col justify-center overflow-y-auto transition-colors duration-200 ${feedbackSurfaceClass}`}>
+              {!diff ? (
+                showHint && hintText ? (
+                  <div className="space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-brand-warning">Hint</div>
+                    <div className="text-base sm:text-lg font-semibold text-white">{hintText}</div>
                   </div>
                 ) : (
-                  <DiffDisplay diff={diff} />
-                )}
-
-                <div>
-                  <button
-                    onClick={() => {
-                      if (!showAnswer && !correctionViewedItems.has(currentIndex)) {
-                        setHintsUsed(prev => prev + 1);
-                        setCorrectionViewedItems(prev => new Set(prev).add(currentIndex));
-                      }
-                      setShowAnswer(!showAnswer);
-                    }}
-                    className="flex justify-between items-center w-full text-left p-2.5 rounded-xl hover:bg-white/[0.05] transition-colors"
-                  >
-                    <span className="font-semibold text-brand-text-dim text-sm">
-                      {showAnswer ? 'Hide' : 'Show'} {isEnglishMode ? 'Full Answer' : 'Full Answer & Pinyin'}
-                    </span>
-                    <ChevronDownIcon className={`w-5 h-5 text-brand-text-dim transition-transform ${showAnswer ? 'rotate-180' : ''}`} />
-                  </button>
-                  <div className={`overflow-hidden transition-all duration-500 ease-in-out ${showAnswer ? 'max-h-96' : 'max-h-0'}`}>
-                    <div className="mt-2 p-4 bg-black/40 rounded-xl space-y-3 border-l-2 border-brand-accent">
-                      <div>
-                        <p className="text-xs font-semibold text-brand-text-dim uppercase tracking-wider">Correct Answer</p>
-                        <p className="text-xl text-white font-semibold">{currentItem.text}</p>
-                      </div>
-                      {currentItem.reading && (
-                        <div>
-                          <p className="text-xs font-semibold text-brand-text-dim uppercase tracking-wider">Pinyin</p>
-                          <p className="text-base text-brand-text-dim font-mono">{currentItem.reading}</p>
-                        </div>
-                      )}
-                      {currentItem.translation && (
-                        <div>
-                          <p className="text-xs font-semibold text-brand-text-dim uppercase tracking-wider">Vietnamese Translation</p>
-                          <p className="text-lg text-white font-semibold">{currentItem.translation}</p>
-                        </div>
-                      )}
-                    </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-brand-text-dim font-mono">
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Enter</kbd> Check</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+R</kbd> Replay</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+&larr;/&rarr;</kbd> Seek ±1s</span>
+                    <span><kbd className="px-1.5 py-0.5 border border-white/[0.08] bg-black/40 rounded-md">Alt+/</kbd> Hint</span>
                   </div>
+                )
+              ) : isCorrect ? (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold uppercase tracking-wider text-brand-success">✓ Correct</span>
+                    {!isEnglishMode && (currentItem.reading || currentItem.translation) && (
+                      <span className="text-xs text-brand-text-dim font-mono truncate">
+                        {[currentItem.reading, currentItem.translation].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-base sm:text-lg font-semibold text-white leading-snug">{currentItem.text}</div>
                 </div>
-              </div>
-            )}
+              ) : !showAnswer ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <PartialFeedback correct={correctAnswer} userInput={userInput} compact />
+                  </div>
+                  <button
+                    onClick={handleShowAnswer}
+                    className="shrink-0 px-3 py-1.5 rounded-full bg-white text-black text-xs font-semibold hover:bg-neutral-200 transition-colors"
+                  >
+                    Show Answer
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-sm sm:text-base font-semibold text-white min-w-0 truncate">{currentItem.text}</div>
+                    <button
+                      onClick={() => setShowAnswer(false)}
+                      className="shrink-0 px-2.5 py-1 rounded-full border border-white/10 bg-white/[0.06] text-[11px] font-semibold text-brand-text-dim hover:text-white transition-colors"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                  <DiffDisplay diff={diff} compact />
+                  {!isEnglishMode && (currentItem.reading || currentItem.translation) && (
+                    <div className="text-xs text-brand-text-dim font-mono">
+                      {[currentItem.reading, currentItem.translation].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-brand-text-dim">
+                {isCorrect || showAnswer
+                  ? 'Press Enter for next line'
+                  : diff && !isCorrect
+                  ? 'Edit your answer and press Enter to retry'
+                  : 'Alt+R to replay'}
+              </span>
               {isCorrect || showAnswer ? (
                 <button
                   onClick={handleNext}
@@ -1448,7 +1432,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                 <button
                   onClick={handleCheckAnswer}
                   disabled={!userInput || isChecking}
-                  className="min-w-48 px-8 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
+                  className="min-w-40 px-8 py-2.5 rounded-full bg-white text-black font-semibold hover:bg-neutral-200 disabled:bg-white/10 disabled:text-white/35 disabled:cursor-not-allowed transition-colors"
                 >
                   {isChecking ? (
                     <span className="flex items-center justify-center gap-2">
@@ -1462,21 +1446,32 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           </div>
 
           {youtubeUrl && mediaMode === 'audio' && (
-            <div className="rounded-2xl bg-white/[0.035] border border-white/[0.07] p-4 animate-fade-in">
+            <div className="shrink-0 rounded-2xl bg-white/[0.035] border border-white/[0.07] p-4 animate-fade-in">
               <YoutubeEmbed youtubeUrl={youtubeUrl} isSmall={!!diff} />
             </div>
           )}
         </div>
 
-        <div className="lg:col-span-4 xl:col-span-3 min-w-0">
-          <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] lg:sticky lg:top-4 lg:h-[calc(100vh-8.5rem)] flex flex-col overflow-hidden">
+        <div className="lg:col-span-4 xl:col-span-3 min-w-0 lg:min-h-0 flex flex-col">
+          <div className="rounded-2xl bg-white/[0.03] border border-white/[0.07] flex-1 min-h-0 flex flex-col overflow-hidden max-h-[24rem] lg:max-h-none">
             <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.06]">
               <h3 className="text-sm font-semibold text-white">Practice Items</h3>
-              <span className="text-xs font-mono text-brand-text-dim tabular-nums">
-                {answeredCorrectly.size} / {practiceSet.items.length}
-              </span>
+              <div className="flex items-center gap-2">
+                {(currentIndex > 0 || answeredCorrectly.size > 0) && (
+                  <button
+                    onClick={handleStartOver}
+                    className="px-2 py-0.5 rounded-full border border-white/[0.08] bg-white/[0.04] text-[11px] font-medium text-brand-text-dim hover:text-white hover:bg-white/[0.08] transition-colors"
+                    title="Restart from block 1"
+                  >
+                    Restart
+                  </button>
+                )}
+                <span className="text-xs font-mono text-brand-text-dim tabular-nums">
+                  {answeredCorrectly.size} / {practiceSet.items.length}
+                </span>
+              </div>
             </div>
-            <div ref={cueListRef} className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5 max-h-[24rem] lg:max-h-none">
+            <div ref={cueListRef} className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
               {practiceSet.items.map((item, index) => (
                 <PracticeItemRow
                   key={item.id}

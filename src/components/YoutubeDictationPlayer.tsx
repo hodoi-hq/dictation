@@ -1,10 +1,12 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 
 export interface YoutubeDictationPlayerHandle {
+  play: () => void;
   playSegment: (startTime: number, endTime: number) => void;
   pause: () => void;
   seekTo: (seconds: number) => void;
   getCurrentTime: () => number;
+  getDuration: () => number;
   setPlaybackRate: (rate: number) => void;
   setVolume: (volume01: number, muted: boolean) => void;
 }
@@ -76,6 +78,9 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
     stateRef.current = { playbackRate, volume, muted, onReady, onPlayingChange, onError };
 
     useImperativeHandle(ref, () => ({
+      play: () => {
+        playerRef.current?.playVideo();
+      },
       playSegment: (startTime) => {
         const player = playerRef.current;
         if (!player) return;
@@ -91,6 +96,10 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
       getCurrentTime: () => {
         const player = playerRef.current;
         return player?.getCurrentTime ? Number(player.getCurrentTime()) || 0 : 0;
+      },
+      getDuration: () => {
+        const player = playerRef.current;
+        return player?.getDuration ? Number(player.getDuration()) || 0 : 0;
       },
       setPlaybackRate: (rate) => {
         playerRef.current?.setPlaybackRate?.(rate);

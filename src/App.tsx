@@ -4,6 +4,7 @@ import VaultSelector from './components/VaultSelector';
 import VaultLibrary from './components/VaultLibrary';
 import VaultPanel from './components/VaultPanel';
 import VaultPracticeView from './components/VaultPracticeView';
+import VaultListenView from './components/VaultListenView';
 import CatHeatmap from './components/CatHeatmap';
 import AppShell, { type RecentVault } from './components/AppShell';
 import AccountView from './components/AccountView';
@@ -12,7 +13,7 @@ import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
 import { isTauri } from './services/runtime';
 
-type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice' | 'account';
+type AppView = 'onboarding' | 'vault_library' | 'vault_selector' | 'vault_panel' | 'vault_practice' | 'vault_listen' | 'account';
 
 const getInitialView = (): AppView => {
   if (typeof window === 'undefined') return 'onboarding';
@@ -32,6 +33,7 @@ const App: React.FC = () => {
   const [onboardingName, setOnboardingName] = useState('');
   const [onboardingParent, setOnboardingParent] = useState('');
   const [focusMode, setFocusMode] = useState(false);
+  const [practiceStartFresh, setPracticeStartFresh] = useState(false);
   const autoOpenedRef = useRef(false);
 
   const [vaultMetadata, setVaultMetadata] = useState<VaultMetadata | null>(null);
@@ -100,13 +102,20 @@ const App: React.FC = () => {
       });
   }, []);
 
-  const handleVaultPractice = (set: PracticeSet, url: string | null, item: VaultItem) => {
+  const handleVaultPractice = (
+    set: PracticeSet,
+    url: string | null,
+    item: VaultItem,
+    mode: 'dictation' | 'listen' = 'dictation',
+    startFresh = false
+  ) => {
     setPracticeSet(set);
     setMediaUrl(url);
     setVaultItem(item);
     setYoutubeUrl(vaultMetadata?.motivational_youtube_url || '');
+    setPracticeStartFresh(startFresh);
     setFocusMode(false);
-    setView('vault_practice');
+    setView(mode === 'listen' ? 'vault_listen' : 'vault_practice');
   };
 
   const handleVaultSelected = (metadata: VaultMetadata, handle: VaultHandle) => {
@@ -196,6 +205,7 @@ const App: React.FC = () => {
 
   const recentVaults = VaultService.getRecentVaults();
   const hasRecentVaults = recentVaults.length > 0;
+  const activeVaultItem = (vaultItem && vaultMetadata?.items.find((entry) => entry.id === vaultItem.id)) || vaultItem;
 
   return (
     <AppShell
@@ -367,18 +377,36 @@ const App: React.FC = () => {
         />
       )}
 
-      {view === 'vault_practice' && practiceSet && vaultMetadata && vaultItem && vaultHandle && (mediaUrl || vaultItem.youtube_video_id) && (
+      {view === 'vault_practice' && practiceSet && vaultMetadata && activeVaultItem && vaultHandle && (mediaUrl || activeVaultItem.youtube_video_id) && (
         <VaultPracticeView
           practiceSet={practiceSet}
           mediaUrl={mediaUrl}
           youtubeUrl={youtubeUrl}
           vaultMetadata={vaultMetadata}
-          vaultItem={vaultItem}
+          vaultItem={activeVaultItem}
           vaultHandle={vaultHandle}
           session={session}
           onActivityQueued={refreshPendingCount}
           onReset={resetToVaultPanel}
           onUpdateVaultMetadata={handleUpdateVaultMetadata}
+          onSwitchToListen={() => setView('vault_listen')}
+          startFresh={practiceStartFresh}
+          focusMode={focusMode}
+          onToggleFocusMode={() => setFocusMode(prev => !prev)}
+        />
+      )}
+
+      {view === 'vault_listen' && practiceSet && vaultMetadata && activeVaultItem && (mediaUrl || activeVaultItem.youtube_video_id) && (
+        <VaultListenView
+          practiceSet={practiceSet}
+          mediaUrl={mediaUrl}
+          vaultMetadata={vaultMetadata}
+          vaultItem={activeVaultItem}
+          onReset={resetToVaultPanel}
+          onSwitchToDictation={() => {
+            setPracticeStartFresh(false);
+            setView('vault_practice');
+          }}
           focusMode={focusMode}
           onToggleFocusMode={() => setFocusMode(prev => !prev)}
         />

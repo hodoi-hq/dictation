@@ -2,6 +2,9 @@ import type { DictationLanguage, PracticeItem } from '../types';
 
 const HANZI_RE = /[\u4e00-\u9fff]/;
 const LATIN_RE = /[a-zA-Z]/;
+const PINYIN_ONLY_RE = /[āēīōūǖĀĒĪŌŪǕǎěǐǒǔǚǍĚǏǑǓǙǘǜǗǛüÜ]/;
+const PINYIN_LATIN_RE = /(?:zh|sh|q(?!u)|[jwzf]|i[èé]|u[òó])/i;
+const VIETNAMESE_ONLY_RE = /[ảãạăằắẳẵặâầấẩẫậẻẽẹêềếểễệỉĩịỏõọôồốổỗộơờớởỡợủũụưừứửữựỷỹỵđ]/i;
 const VIETNAMESE_RE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
 
 const TIMESTAMP_SOURCE = '(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{1,2})[,.](\\d{1,3})';
@@ -70,11 +73,22 @@ const normalizeLines = (
     }
     if (lines.length === 2) {
       const [first, second] = lines;
-      if (VIETNAMESE_RE.test(second) && !HANZI_RE.test(second)) {
-        return { text: first, translation: second };
-      }
-      if (LATIN_RE.test(second) && !HANZI_RE.test(second)) {
-        return { text: first, reading: second };
+      if (!HANZI_RE.test(second)) {
+        if (PINYIN_ONLY_RE.test(second) && !VIETNAMESE_ONLY_RE.test(second)) {
+          return { text: first, reading: second };
+        }
+        if (VIETNAMESE_ONLY_RE.test(second)) {
+          return { text: first, translation: second };
+        }
+        if (PINYIN_LATIN_RE.test(second)) {
+          return { text: first, reading: second };
+        }
+        if (VIETNAMESE_RE.test(second)) {
+          return { text: first, translation: second };
+        }
+        if (LATIN_RE.test(second)) {
+          return { text: first, reading: second };
+        }
       }
       return { text: `${first}${second}` };
     }

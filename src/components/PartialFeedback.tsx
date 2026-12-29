@@ -4,9 +4,10 @@ import { isIgnoredChar, normalize } from '../services/diffService';
 interface PartialFeedbackProps {
   correct: string;
   userInput: string;
+  compact?: boolean;
 }
 
-const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput }) => {
+const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput, compact = false }) => {
   const normCorrect = normalize(correct);
   const normUserInput = normalize(userInput);
 
@@ -58,7 +59,10 @@ const PartialFeedback: React.FC<PartialFeedbackProps> = ({ correct, userInput })
   }
 
   return (
-    <div className="p-4 bg-black/40 rounded-xl border border-white/[0.07] text-2xl font-mono whitespace-pre-wrap break-words text-center tracking-widest">
+    <div className={compact
+      ? 'text-base sm:text-lg font-mono whitespace-pre-wrap break-words tracking-wider leading-snug'
+      : 'p-4 bg-black/40 rounded-xl border border-white/[0.07] text-2xl font-mono whitespace-pre-wrap break-words text-center tracking-widest'
+    }>
       {feedback.map((segment, index) => (
         <span
           key={index}

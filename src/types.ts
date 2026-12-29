@@ -59,6 +59,15 @@ export interface VaultProgress {
   trend: VaultTrend;
 }
 
+export interface VaultItemDraft {
+  current_index: number;
+  total_blocks: number;
+  answered_indices: number[];
+  hints_used: number;
+  accumulated_time_sec: number;
+  updated_at: string;
+}
+
 export interface VaultItem {
   id: string;
   title?: string;
@@ -68,6 +77,7 @@ export interface VaultItem {
   last_practiced: string | null;
   status: VaultItemStatus;
   progress: VaultProgress;
+  draft?: VaultItemDraft;
 }
 
 export interface VaultCompletionRules {

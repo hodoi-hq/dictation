@@ -287,10 +287,10 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             aria-valuenow={currentTime}
           >
             <div
-              className="h-full bg-brand-accent rounded-full relative transition-[width] duration-100"
+              className="h-full bg-brand-accent rounded-full relative"
               style={{ width: `${progressPercentage}%` }}
             >
-              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none -mr-1.5" />
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-white rounded-full shadow transition-transform pointer-events-none -mr-1 group-hover:scale-125" />
             </div>
           </div>
           <span className="text-xs font-mono text-white/70 tabular-nums w-12">{formatTime(duration)}</span>

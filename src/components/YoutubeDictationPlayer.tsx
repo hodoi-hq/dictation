@@ -76,6 +76,7 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
     const { t } = useI18n();
     const wrapperRef = useRef<HTMLDivElement>(null);
     const playerRef = useRef<any>(null);
+    const pendingSeekRef = useRef<number | null>(null);
     const stateRef = useRef({ playbackRate, volume, muted, onReady, onPlayingChange, onError, t });
 
     stateRef.current = { playbackRate, volume, muted, onReady, onPlayingChange, onError, t };
@@ -87,13 +88,16 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
       playSegment: (startTime) => {
         const player = playerRef.current;
         if (!player) return;
+        pendingSeekRef.current = startTime;
         player.seekTo(startTime, true);
         player.playVideo();
       },
       pause: () => {
+        pendingSeekRef.current = null;
         playerRef.current?.pauseVideo();
       },
       seekTo: (seconds) => {
+        pendingSeekRef.current = seconds;
         playerRef.current?.seekTo(seconds, true);
       },
       getCurrentTime: () => {
@@ -153,8 +157,19 @@ const YoutubeDictationPlayer = forwardRef<YoutubeDictationPlayerHandle, YoutubeD
               },
               onStateChange: (event: { data: number }) => {
                 if (disposed) return;
-                if (event.data === 1) stateRef.current.onPlayingChange?.(true);
-                else if (event.data === 2 || event.data === 0) stateRef.current.onPlayingChange?.(false);
+                if (event.data === 1) {
+                  const target = pendingSeekRef.current;
+                  if (target !== null) {
+                    const currentTime = Number(playerRef.current?.getCurrentTime?.()) || 0;
+                    pendingSeekRef.current = null;
+                    if (Math.abs(currentTime - target) > 0.75) {
+                      playerRef.current?.seekTo?.(target, true);
+                    }
+                  }
+                  stateRef.current.onPlayingChange?.(true);
+                } else if (event.data === 2 || event.data === 0) {
+                  stateRef.current.onPlayingChange?.(false);
+                }
               },
               onError: (event: { data: number }) => {
                 if (disposed) return;

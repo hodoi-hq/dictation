@@ -11,6 +11,7 @@ export interface YoutubeImportResult {
   translated_language?: string | null;
   subtitle_source: string;
   translation_source?: 'youtube' | 'ai' | null;
+  translation_warning?: string | null;
 }
 
 export interface YoutubeImportProgress {

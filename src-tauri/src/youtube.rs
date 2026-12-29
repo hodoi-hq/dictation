@@ -21,6 +21,7 @@ pub struct YoutubeImportResult {
     pub language: String,
     pub translated_language: Option<String>,
     pub translation_source: Option<String>,
+    pub translation_warning: Option<String>,
     pub subtitle_source: String,
 }
 
@@ -976,6 +977,7 @@ pub async fn import_youtube_to_vault(
     let mut primary_cues = caption_body_to_cues(&raw_captions)?;
     let mut translated_language: Option<String> = None;
     let mut translation_source: Option<String> = None;
+    let mut translation_warning: Option<String> = None;
     let requested_translation = translate_lang
         .as_deref()
         .and_then(normalize_translate_lang)
@@ -1016,36 +1018,43 @@ pub async fn import_youtube_to_vault(
                     .iter()
                     .map(|cue| cue.lines.join(" "))
                     .collect();
-                let translated = ai_translate::translate_lines_with_ai(
+                let outcome = ai_translate::translate_lines_with_ai(
                     &client,
                     &ai_config,
                     &source_lines,
                     lang,
-                    |done, total| {
+                    |done, total, message| {
                         emit_progress(
                             &window,
                             "translating_subtitles",
-                            format!("Translating subtitles with AI... ({done}/{total})"),
+                            message.unwrap_or_else(|| {
+                                format!("Translating subtitles with AI... ({done}/{total})")
+                            }),
                         );
                     },
                 )
                 .await;
-                if let Ok(translations) = translated {
-                    let mut any_translated = false;
-                    for (index, cue) in primary_cues.iter_mut().enumerate() {
-                        if let Some(Some(translated_text)) = translations.get(index) {
-                            let primary_text = cue.lines.join(" ");
-                            if !translated_text.is_empty() && *translated_text != primary_text {
-                                cue.lines.push(translated_text.clone());
-                                any_translated = true;
-                            }
+                let mut any_translated = false;
+                for (index, cue) in primary_cues.iter_mut().enumerate() {
+                    if let Some(Some(translated_text)) = outcome.translations.get(index) {
+                        let primary_text = cue.lines.join(" ");
+                        if !translated_text.is_empty() && *translated_text != primary_text {
+                            cue.lines.push(translated_text.clone());
+                            any_translated = true;
                         }
                     }
-                    if any_translated {
-                        translated_language = Some(lang.to_string());
-                        translation_source = Some("ai".to_string());
-                    }
                 }
+                if any_translated {
+                    translated_language = Some(lang.to_string());
+                    translation_source = Some("ai".to_string());
+                }
+                translation_warning = outcome.warning.or_else(|| {
+                    if !any_translated {
+                        Some("AI returned no usable subtitle translations.".to_string())
+                    } else {
+                        None
+                    }
+                });
             }
         }
     }
@@ -1073,6 +1082,7 @@ pub async fn import_youtube_to_vault(
         language: selected.dictation_language,
         translated_language,
         translation_source,
+        translation_warning,
         subtitle_source: if selected.is_auto { "auto" } else { "manual" }.to_string(),
     })
 }

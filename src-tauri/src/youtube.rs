@@ -2,8 +2,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{Emitter, Window};
+use tauri::{AppHandle, Emitter, Window};
 use url::Url;
+
+use crate::ai_translate;
 
 const ANDROID_USER_AGENT: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14)";
 const PLAYER_ENDPOINT: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
@@ -18,6 +20,7 @@ pub struct YoutubeImportResult {
     pub subtitle_file: String,
     pub language: String,
     pub translated_language: Option<String>,
+    pub translation_source: Option<String>,
     pub subtitle_source: String,
 }
 
@@ -187,12 +190,6 @@ fn normalize_translate_lang(value: &str) -> Option<&'static str> {
         "zh" => Some("zh"),
         _ => None,
     }
-}
-
-fn build_translated_url(base_url: &str, tlang: &str) -> Option<String> {
-    let mut url = Url::parse(base_url).ok()?;
-    url.query_pairs_mut().append_pair("tlang", tlang);
-    Some(url.to_string())
 }
 
 fn pick_track(tracks: &[Value], language: &str, auto: bool) -> Option<SelectedTrack> {
@@ -858,6 +855,7 @@ fn emit_progress(window: &Window, stage: &str, message: impl Into<String>) {
 
 #[tauri::command]
 pub async fn import_youtube_to_vault(
+    app: AppHandle,
     window: Window,
     url: String,
     vault_dir: String,
@@ -977,6 +975,7 @@ pub async fn import_youtube_to_vault(
     emit_progress(&window, "normalizing_subtitles", "Normalizing subtitles...");
     let mut primary_cues = caption_body_to_cues(&raw_captions)?;
     let mut translated_language: Option<String> = None;
+    let mut translation_source: Option<String> = None;
     let requested_translation = translate_lang
         .as_deref()
         .and_then(normalize_translate_lang)
@@ -986,24 +985,10 @@ pub async fn import_youtube_to_vault(
         });
 
     if let Some(lang) = requested_translation {
-        let translated_url = pick_track(tracks, lang, false)
-            .or_else(|| pick_track(tracks, lang, true))
-            .map(|track| track.base_url)
-            .or_else(|| {
-                let is_translatable = tracks.iter().any(|track| {
-                    track.get("baseUrl").and_then(Value::as_str) == Some(selected.base_url.as_str())
-                        && track.get("isTranslatable").and_then(Value::as_bool) == Some(true)
-                });
-                if !is_translatable {
-                    return None;
-                }
-                let tlang = if lang == "zh" { "zh-Hans" } else { lang };
-                build_translated_url(&selected.base_url, tlang)
-            });
-
-        if let Some(translated_url) = translated_url {
+        if let Some(track) = pick_track(tracks, lang, false).or_else(|| pick_track(tracks, lang, true))
+        {
             if let Ok(response) = client
-                .get(&translated_url)
+                .get(&track.base_url)
                 .header("User-Agent", ANDROID_USER_AGENT)
                 .send()
                 .await
@@ -1015,8 +1000,50 @@ pub async fn import_youtube_to_vault(
                             if merged.iter().any(|cue| cue.lines.len() > 1) {
                                 primary_cues = merged;
                                 translated_language = Some(lang.to_string());
+                                translation_source = Some("youtube".to_string());
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if translated_language.is_none() {
+            let ai_config = ai_translate::load_stored_config(&app);
+            if ai_translate::is_config_ready_for_fallback(&ai_config) {
+                emit_progress(&window, "translating_subtitles", "Translating subtitles with AI...");
+                let source_lines: Vec<String> = primary_cues
+                    .iter()
+                    .map(|cue| cue.lines.join(" "))
+                    .collect();
+                let translated = ai_translate::translate_lines_with_ai(
+                    &client,
+                    &ai_config,
+                    &source_lines,
+                    lang,
+                    |done, total| {
+                        emit_progress(
+                            &window,
+                            "translating_subtitles",
+                            format!("Translating subtitles with AI... ({done}/{total})"),
+                        );
+                    },
+                )
+                .await;
+                if let Ok(translations) = translated {
+                    let mut any_translated = false;
+                    for (index, cue) in primary_cues.iter_mut().enumerate() {
+                        if let Some(Some(translated_text)) = translations.get(index) {
+                            let primary_text = cue.lines.join(" ");
+                            if !translated_text.is_empty() && *translated_text != primary_text {
+                                cue.lines.push(translated_text.clone());
+                                any_translated = true;
+                            }
+                        }
+                    }
+                    if any_translated {
+                        translated_language = Some(lang.to_string());
+                        translation_source = Some("ai".to_string());
                     }
                 }
             }
@@ -1045,6 +1072,7 @@ pub async fn import_youtube_to_vault(
         subtitle_file,
         language: selected.dictation_language,
         translated_language,
+        translation_source,
         subtitle_source: if selected.is_auto { "auto" } else { "manual" }.to_string(),
     })
 }
@@ -1306,30 +1334,6 @@ a test
         assert_eq!(
             srt,
             "1\n00:00:00,000 --> 00:00:02,000\nhello world\n\n2\n00:00:02,000 --> 00:00:04,000\nthis is\n\n3\n00:00:04,000 --> 00:00:09,000\na test\n\n"
-        );
-    }
-
-    #[test]
-    fn builds_translated_caption_urls() {
-        assert_eq!(
-            build_translated_url(
-                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en",
-                "vi"
-            ),
-            Some(
-                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&tlang=vi"
-                    .to_string()
-            )
-        );
-        assert_eq!(
-            build_translated_url(
-                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en",
-                "zh-Hans"
-            ),
-            Some(
-                "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&tlang=zh-Hans"
-                    .to_string()
-            )
         );
     }
 

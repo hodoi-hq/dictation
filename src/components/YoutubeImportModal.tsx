@@ -9,6 +9,11 @@ import {
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { TranslateLangPref } from '../i18n/translations';
 import { useI18n } from '../i18n';
+import { isTauri } from '../services/runtime';
+import {
+  getAiTranslationConfig,
+  type AiTranslationConfigView,
+} from '../services/aiTranslationService';
 import { SpinnerIcon, XMarkIcon } from './icons';
 
 interface YoutubeImportModalProps {
@@ -25,10 +30,24 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<YoutubeImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aiConfig, setAiConfig] = useState<AiTranslationConfigView | null>(null);
 
   useEffect(() => {
     setTranslateLang(resolvedTranslateLang);
   }, [resolvedTranslateLang]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    getAiTranslationConfig()
+      .then((config) => {
+        if (!cancelled) setAiConfig(config);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const validation = useMemo(() => {
     if (!url.trim()) return null;
@@ -173,6 +192,16 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
             <p className="text-xs text-brand-text-dim mt-1">
               {t('youtubeImport.translatedLanguageHint')}
             </p>
+            {translateLang !== 'none' &&
+              (aiConfig?.enabled && aiConfig.verified ? (
+                <p className="text-xs text-emerald-300 mt-1">
+                  {t('youtubeImport.aiFallbackReady', { provider: aiConfig.provider })}
+                </p>
+              ) : (
+                <p className="text-xs text-brand-text-dim mt-1">
+                  {t('youtubeImport.aiFallbackHint')}
+                </p>
+              ))}
           </div>
 
           {progress && (

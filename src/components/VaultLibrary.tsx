@@ -117,6 +117,16 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
     }
   };
 
+  const handleOpenVaultFolder = async (folderPath: string) => {
+    setError(null);
+    try {
+      await VaultService.openFolderInFileManager(folderPath);
+    } catch (err) {
+      console.error('Error opening vault folder:', err);
+      setError(err instanceof Error ? err.message : t('settings.openFolderFailed'));
+    }
+  };
+
   const handleExportVault = async (vault: ManagedVaultSummary) => {
     setExportingPath(vault.folder_path);
     setError(null);
@@ -320,6 +330,17 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
                       >
                         {isLoading ? t('vaultLibrary.opening') : t('vaultLibrary.openVault')}
                       </button>
+                      {isTauri() && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenVaultFolder(vault.folder_path)}
+                          className="p-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-white transition-colors shrink-0"
+                          title={t('settings.openFolder')}
+                          aria-label={t('settings.openFolder')}
+                        >
+                          <FolderOpenIcon className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleExportVault(vault)}

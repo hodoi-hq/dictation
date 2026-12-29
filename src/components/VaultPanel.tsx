@@ -97,6 +97,17 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
     }
   }, [vaultHandle, metadata, onUpdateMetadata, t]);
 
+  const handleOpenVaultFolder = useCallback(async () => {
+    if (vaultHandle.kind !== 'tauri') return;
+    setActionError(null);
+    try {
+      await VaultService.openFolderInFileManager(vaultHandle.path);
+    } catch (error) {
+      console.error('Error opening vault folder:', error);
+      setActionError(error instanceof Error ? error.message : t('settings.openFolderFailed'));
+    }
+  }, [vaultHandle, t]);
+
   const handleExportVault = useCallback(async () => {
     if (vaultHandle.kind !== 'tauri') return;
     setExporting(true);
@@ -373,14 +384,24 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               {rescanLoading ? t('vaultPanel.rescanning') : t('vaultPanel.rescan')}
             </button>
             {isTauri() && vaultHandle.kind === 'tauri' && (
-              <button
-                onClick={handleExportVault}
-                disabled={exporting}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
-              >
-                <ArrowDownTrayIcon className="w-4 h-4" />
-                {exporting ? t('vaultPanel.exporting') : t('vaultPanel.export')}
-              </button>
+              <>
+                <button
+                  onClick={handleOpenVaultFolder}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white transition-colors"
+                  title={metadata.folder_path}
+                >
+                  <FolderOpenIcon className="w-4 h-4" />
+                  {t('settings.openFolder')}
+                </button>
+                <button
+                  onClick={handleExportVault}
+                  disabled={exporting}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white disabled:opacity-60 transition-colors"
+                >
+                  <ArrowDownTrayIcon className="w-4 h-4" />
+                  {exporting ? t('vaultPanel.exporting') : t('vaultPanel.export')}
+                </button>
+              </>
             )}
             <button
               onClick={openMotivationalEditor}
@@ -507,6 +528,15 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               <PlusIcon className="w-4 h-4" />
               {t('vaultPanel.importYoutube')}
             </button>
+            {isTauri() && vaultHandle.kind === 'tauri' && (
+              <button
+                onClick={handleOpenVaultFolder}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] font-medium text-sm text-white transition-colors"
+              >
+                <FolderOpenIcon className="w-4 h-4" />
+                {t('settings.openFolder')}
+              </button>
+            )}
             <button
               onClick={handleRescan}
               disabled={rescanLoading}

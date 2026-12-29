@@ -10,6 +10,7 @@ export interface YoutubeImportResult {
   language: string;
   translated_language?: string | null;
   subtitle_source: string;
+  translation_source?: 'youtube' | 'ai' | null;
 }
 
 export interface YoutubeImportProgress {

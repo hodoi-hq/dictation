@@ -8,6 +8,7 @@ import {
   GlobeAltIcon,
   HeadphonesIcon,
   PencilIcon,
+  SparklesIcon,
 } from './icons';
 
 type GuideTab = 'quickStart' | 'vaults' | 'srt' | 'shortcuts' | 'account';
@@ -180,6 +181,19 @@ const GuidesView: React.FC<{ onGoToVaults?: () => void }> = ({ onGoToVaults }) =
               </pre>
             </Card>
           </div>
+          <Card className="space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.05] border border-white/[0.08] text-white">
+                <SparklesIcon className="h-4 w-4" />
+              </span>
+              <h2 className="text-sm font-semibold text-white">{t('guides.youtubeAiTitle')}</h2>
+            </div>
+            <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-brand-text-dim">
+              <li>{t('guides.youtubeAiStep1')}</li>
+              <li>{t('guides.youtubeAiStep2')}</li>
+              <li>{t('guides.youtubeAiStep3')}</li>
+            </ol>
+          </Card>
           <div className="flex items-start gap-3 rounded-2xl border border-brand-success/25 bg-brand-success/10 p-4">
             <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-success" />
             <div>

@@ -4,11 +4,23 @@ import type { AppLanguage, TranslationKey } from '../i18n/translations';
 import { isTauri } from '../services/runtime';
 import { VaultService, type StorageInfo } from '../services/vaultService';
 import {
+  AI_PROVIDER_DEFAULTS,
+  getAiTranslationConfig,
+  saveAiTranslationConfig,
+  testAiTranslationConfig,
+  type AiProviderId,
+  type AiTranslationConfigView,
+  type AiTranslationTestResult,
+  type SaveAiTranslationInput,
+} from '../services/aiTranslationService';
+import {
   BookOpenIcon,
   CheckIcon,
   FolderOpenIcon,
   GlobeAltIcon,
   MoonIcon,
+  SparklesIcon,
+  SpinnerIcon,
   SunIcon,
   VideoCameraIcon,
 } from './icons';
@@ -34,6 +46,21 @@ const TRANSLATE_OPTIONS: { value: TranslatePref; labelKey: TranslationKey }[] = 
   { value: 'zh', labelKey: 'youtubeImport.translatedZh' },
 ];
 
+const AI_PROVIDERS = Object.keys(AI_PROVIDER_DEFAULTS) as AiProviderId[];
+
+const AI_PROVIDER_LABEL_KEYS: Record<AiProviderId, TranslationKey> = {
+  none: 'settings.aiProviderNone',
+  kilo: 'settings.aiProviderKilo',
+  gemini: 'settings.aiProviderGemini',
+  openai: 'settings.aiProviderOpenai',
+  openrouter: 'settings.aiProviderOpenrouter',
+  deepseek: 'settings.aiProviderDeepseek',
+  custom: 'settings.aiProviderCustom',
+};
+
+const getErrorText = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : typeof error === 'string' && error ? error : fallback;
+
 const SettingsView: React.FC<SettingsViewProps> = ({
   theme,
   onChangeTheme,
@@ -47,6 +74,31 @@ const SettingsView: React.FC<SettingsViewProps> = ({
   const [pendingDir, setPendingDir] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiTranslationConfigView | null>(null);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiProvider, setAiProvider] = useState<AiProviderId>('none');
+  const [aiKeyInput, setAiKeyInput] = useState('');
+  const [aiKeyTouched, setAiKeyTouched] = useState(false);
+  const [aiModel, setAiModel] = useState('');
+  const [aiBaseUrl, setAiBaseUrl] = useState('');
+  const [aiDirty, setAiDirty] = useState(false);
+  const [aiLoading, setAiLoading] = useState(true);
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiTestResult, setAiTestResult] = useState<AiTranslationTestResult | null>(null);
+
+  const applyAiConfig = (config: AiTranslationConfigView) => {
+    setAiConfig(config);
+    setAiEnabled(config.enabled);
+    setAiProvider(config.provider);
+    setAiModel(config.model);
+    setAiBaseUrl(config.base_url);
+    setAiKeyInput('');
+    setAiKeyTouched(false);
+    setAiDirty(false);
+  };
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -66,6 +118,85 @@ const SettingsView: React.FC<SettingsViewProps> = ({
       cancelled = true;
     };
   }, [t]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    getAiTranslationConfig()
+      .then((config) => {
+        if (cancelled) return;
+        applyAiConfig(config);
+        setAiError(null);
+      })
+      .catch((error) => {
+        if (!cancelled) setAiError(getErrorText(error, t('settings.aiLoadFailed')));
+      })
+      .finally(() => {
+        if (!cancelled) setAiLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+
+  const buildAiInput = (): SaveAiTranslationInput => ({
+    enabled: aiEnabled,
+    provider: aiProvider,
+    api_key: aiKeyTouched && aiProvider !== 'none' && aiProvider !== 'kilo' ? aiKeyInput.trim() : null,
+    model: aiProvider === 'kilo' ? AI_PROVIDER_DEFAULTS.kilo.defaultModel : aiModel.trim(),
+    base_url: aiBaseUrl.trim(),
+  });
+
+  const handleAiProviderChange = (next: AiProviderId) => {
+    setAiProvider(next);
+    if (next !== 'custom') {
+      setAiModel(AI_PROVIDER_DEFAULTS[next].defaultModel);
+    }
+    setAiDirty(true);
+    setAiError(null);
+    setAiNotice(null);
+    setAiTestResult(null);
+  };
+
+  const handleSaveAi = async () => {
+    setAiSaving(true);
+    setAiError(null);
+    setAiNotice(null);
+    setAiTestResult(null);
+    try {
+      const saved = await saveAiTranslationConfig(buildAiInput());
+      applyAiConfig(saved);
+      setAiNotice(t('settings.aiSaved'));
+    } catch (error) {
+      setAiError(getErrorText(error, t('settings.aiSaveFailed')));
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const handleTestAi = async () => {
+    setAiTesting(true);
+    setAiError(null);
+    setAiNotice(null);
+    setAiTestResult(null);
+    try {
+      if (aiDirty || aiKeyTouched) {
+        const saved = await saveAiTranslationConfig(buildAiInput());
+        applyAiConfig(saved);
+      }
+      const result = await testAiTranslationConfig();
+      setAiConfig(result.config);
+      if (result.ok) {
+        setAiTestResult(result);
+      } else {
+        setAiError(result.sample_output || t('common.unknownError'));
+      }
+    } catch (error) {
+      setAiError(getErrorText(error, t('common.unknownError')));
+    } finally {
+      setAiTesting(false);
+    }
+  };
 
   const handleOpenStorageFolder = async () => {
     if (!storageInfo) return;
@@ -116,6 +247,23 @@ const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const cardClass = 'rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5';
+  const fieldClass =
+    'rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2.5 text-sm text-white outline-none transition-colors placeholder-brand-text-dim focus:border-brand-accent disabled:opacity-60';
+  const aiStatus =
+    aiConfig?.enabled && aiConfig.verified
+      ? {
+          label: t('settings.aiStatusVerified'),
+          className: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+        }
+      : aiConfig?.enabled && aiConfig.provider !== 'none'
+        ? {
+            label: t('settings.aiStatusNotVerified'),
+            className: 'border-amber-500/30 bg-amber-500/15 text-amber-300',
+          }
+        : {
+            label: t('settings.aiStatusDisabled'),
+            className: 'border-white/[0.08] bg-white/[0.04] text-brand-text-dim',
+          };
 
   const selectableClass = (active: boolean) =>
     `relative flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
@@ -319,6 +467,205 @@ const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
       </section>
+
+      {isTauri() && (
+        <section className={cardClass}>
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.05] text-white">
+              <SparklesIcon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-white">{t('settings.aiTitle')}</h2>
+                {!aiLoading && aiConfig && (
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${aiStatus.className}`}
+                  >
+                    {aiStatus.label}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-brand-text-dim">
+                {t('settings.aiSubtitle')}
+              </p>
+            </div>
+          </div>
+          {aiLoading ? (
+            <p className="mt-4 text-xs text-brand-text-dim">{t('common.loading')}</p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <label className="flex items-center gap-2.5 text-sm text-white">
+                <input
+                  type="checkbox"
+                  checked={aiEnabled}
+                  onChange={(event) => {
+                    setAiEnabled(event.target.checked);
+                    setAiDirty(true);
+                    setAiNotice(null);
+                  }}
+                  className="h-4 w-4 rounded border-white/20 bg-black/30 accent-brand-accent"
+                />
+                {t('settings.aiEnable')}
+              </label>
+
+              <div>
+                <label
+                  htmlFor="ai-provider"
+                  className="mb-1 block text-xs font-medium text-brand-text-dim"
+                >
+                  {t('settings.aiProvider')}
+                </label>
+                <select
+                  id="ai-provider"
+                  value={aiProvider}
+                  onChange={(event) => handleAiProviderChange(event.target.value as AiProviderId)}
+                  className={`${fieldClass} w-full`}
+                >
+                  {AI_PROVIDERS.map((provider) => (
+                    <option key={provider} value={provider}>
+                      {t(AI_PROVIDER_LABEL_KEYS[provider])}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {aiProvider !== 'none' && aiProvider !== 'kilo' && (
+                <div>
+                  <label
+                    htmlFor="ai-api-key"
+                    className="mb-1 block text-xs font-medium text-brand-text-dim"
+                  >
+                    {t('settings.aiApiKey')}
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      id="ai-api-key"
+                      type="password"
+                      value={aiKeyInput}
+                      onChange={(event) => {
+                        setAiKeyInput(event.target.value);
+                        setAiKeyTouched(true);
+                        setAiDirty(true);
+                        setAiNotice(null);
+                      }}
+                      placeholder={
+                        aiConfig?.has_api_key && aiConfig.api_key_masked
+                          ? aiConfig.api_key_masked
+                          : t('settings.aiApiKeyPlaceholder')
+                      }
+                      autoComplete="off"
+                      className={`${fieldClass} min-w-0 flex-1`}
+                    />
+                    {aiConfig?.has_api_key && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiKeyInput('');
+                          setAiKeyTouched(true);
+                          setAiDirty(true);
+                          setAiNotice(null);
+                        }}
+                        className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-xs font-medium text-brand-text-dim transition-colors hover:bg-white/[0.08] hover:text-white"
+                      >
+                        {t('settings.aiClearKey')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="ai-model"
+                  className="mb-1 block text-xs font-medium text-brand-text-dim"
+                >
+                  {t('settings.aiModel')}
+                </label>
+                <input
+                  id="ai-model"
+                  type="text"
+                  value={aiProvider === 'kilo' ? AI_PROVIDER_DEFAULTS.kilo.defaultModel : aiModel}
+                  onChange={(event) => {
+                    setAiModel(event.target.value);
+                    setAiDirty(true);
+                    setAiNotice(null);
+                  }}
+                  disabled={aiProvider === 'kilo'}
+                  className={`${fieldClass} w-full`}
+                />
+              </div>
+
+              {aiProvider === 'custom' && (
+                <div>
+                  <label
+                    htmlFor="ai-base-url"
+                    className="mb-1 block text-xs font-medium text-brand-text-dim"
+                  >
+                    {t('settings.aiBaseUrl')}
+                  </label>
+                  <input
+                    id="ai-base-url"
+                    type="url"
+                    value={aiBaseUrl}
+                    onChange={(event) => {
+                      setAiBaseUrl(event.target.value);
+                      setAiDirty(true);
+                      setAiNotice(null);
+                    }}
+                    placeholder="https://api.example.com/v1"
+                    className={`${fieldClass} w-full`}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveAi}
+                  disabled={aiSaving || aiTesting}
+                  className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-neutral-200 disabled:opacity-50"
+                >
+                  {t('settings.aiSave')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestAi}
+                  disabled={aiSaving || aiTesting}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.06] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/[0.11] disabled:opacity-50"
+                >
+                  {aiTesting ? (
+                    <>
+                      <SpinnerIcon className="h-4 w-4" />
+                      {t('settings.aiTesting')}
+                    </>
+                  ) : (
+                    t('settings.aiTestConnection')
+                  )}
+                </button>
+                {aiNotice && <span className="text-xs text-brand-success">{aiNotice}</span>}
+              </div>
+
+              {aiTestResult?.ok && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                  {t('settings.aiTestSample', { output: aiTestResult.sample_output })}
+                </div>
+              )}
+              {aiError && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-brand-error">
+                  {aiError}
+                </div>
+              )}
+
+              <div className="space-y-1.5 text-xs leading-relaxed text-brand-text-dim">
+                <p>{t('settings.aiPrivacyNote')}</p>
+                {aiProvider === 'kilo' && (
+                  <p className="text-amber-300/90">{t('settings.aiKiloNote')}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {pendingDir && (
         <div

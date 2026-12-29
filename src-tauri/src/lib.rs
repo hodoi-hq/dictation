@@ -4,6 +4,7 @@ use tauri::{Emitter, Window};
 use tauri_plugin_oauth::OauthConfig;
 use url::Url;
 
+mod ai_translate;
 mod storage;
 mod youtube;
 
@@ -53,6 +54,9 @@ pub fn run() {
         .plugin(tauri_plugin_oauth::init())
         .invoke_handler(tauri::generate_handler![
             start_oauth_loopback,
+            ai_translate::get_ai_translation_config,
+            ai_translate::save_ai_translation_config,
+            ai_translate::test_ai_translation_config,
             youtube::create_empty_vault,
             youtube::import_youtube_to_vault,
             youtube::delete_vault_item_files,

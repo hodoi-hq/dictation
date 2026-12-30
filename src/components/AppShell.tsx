@@ -4,6 +4,7 @@ import type { HodoiSession } from '../services/hodoiAuth';
 import { VaultService } from '../services/vaultService';
 import { useI18n } from '../i18n';
 import {
+  ArrowDownTrayIcon,
   Bars3Icon,
   BookOpenIcon,
   Cog6ToothIcon,
@@ -38,6 +39,8 @@ interface AppShellProps {
   onToggleTheme: () => void;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
+  availableUpdateVersion?: string | null;
+  onOpenUpdateModal?: () => void;
   lockViewport?: boolean;
   children: React.ReactNode;
 }
@@ -74,6 +77,8 @@ const AppShell: React.FC<AppShellProps> = ({
   onToggleTheme,
   sidebarCollapsed,
   onToggleSidebar,
+  availableUpdateVersion = null,
+  onOpenUpdateModal,
   lockViewport = false,
   children,
 }) => {
@@ -299,7 +304,26 @@ const AppShell: React.FC<AppShellProps> = ({
           </div>
         </nav>
 
-        <div className={`border-t border-white/[0.06] ${sidebarCollapsed ? 'p-3 lg:p-2 lg:flex lg:flex-col lg:items-center lg:gap-2' : 'p-3'}`}>
+        <div className={`border-t border-white/[0.06] ${sidebarCollapsed ? 'p-3 lg:p-2 lg:flex lg:flex-col lg:items-center lg:gap-2' : 'p-3 space-y-2'}`}>
+          {availableUpdateVersion && onOpenUpdateModal && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenUpdateModal();
+                setMobileOpen(false);
+              }}
+              title={t('updater.pillTitle', { version: availableUpdateVersion })}
+              aria-label={t('updater.pillTitle', { version: availableUpdateVersion })}
+              className={`w-full flex items-center gap-2 rounded-xl bg-brand-accent text-white font-semibold text-xs shadow-[0_8px_20px_-8px_rgba(235,84,50,0.65)] hover:opacity-95 transition-all ${
+                sidebarCollapsed ? 'px-3 py-2 lg:w-9 lg:h-9 lg:p-0 lg:justify-center' : 'px-3 py-2 justify-center'
+              }`}
+            >
+              <ArrowDownTrayIcon className="w-4 h-4 shrink-0" />
+              <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
+                {t('updater.pillTitle', { version: availableUpdateVersion })}
+              </span>
+            </button>
+          )}
           {sidebarCollapsed && (
             <div className="hidden lg:flex">{ThemeToggleButton}</div>
           )}
@@ -349,7 +373,20 @@ const AppShell: React.FC<AppShellProps> = ({
           </button>
           <BrandMark />
           <span className="text-sm font-semibold text-brand-text tracking-tight">HODOI Dictation</span>
-          <div className="ml-auto">{ThemeToggleButton}</div>
+          <div className="ml-auto flex items-center gap-1.5">
+            {availableUpdateVersion && onOpenUpdateModal && (
+              <button
+                type="button"
+                onClick={onOpenUpdateModal}
+                className="inline-flex items-center gap-1 rounded-full bg-brand-accent text-white px-2.5 py-1 text-[11px] font-semibold"
+                title={t('updater.pillTitle', { version: availableUpdateVersion })}
+              >
+                <ArrowDownTrayIcon className="w-3.5 h-3.5" />
+                <span>v{availableUpdateVersion}</span>
+              </button>
+            )}
+            {ThemeToggleButton}
+          </div>
         </div>
 
         <main

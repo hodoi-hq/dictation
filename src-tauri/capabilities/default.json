@@ -31,6 +31,8 @@
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }]
     },
-    "store:default"
+    "store:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

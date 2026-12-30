@@ -31,6 +31,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "publisher": "HODOI",
     "shortDescription": "Offline-first dictation and listening practice studio",
     "copyright": "Copyright (c) 2026 HODOI contributors. Licensed under Apache-2.0.",
@@ -45,6 +46,15 @@
   "plugins": {
     "fs": {
       "requireLiteralLeadingDot": false
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAyOTEwMEM5RjQ4NDMyOTMKUldTVE1vVDB5UUNSQWxuYWRsRHpKai9yR2UvSEEvTWtLUmcvNS9xUWYwd09GdWlUcVM2MzJFdmsK",
+      "endpoints": [
+        "https://github.com/hodoi-hq/dictation/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

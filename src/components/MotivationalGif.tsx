@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { getYouTubeUrlInfo } from '../services/youtubeService';
 import { useI18n } from '../i18n';
-import { ChevronDownIcon, VideoCameraIcon } from './icons';
+import { EyeSlashIcon, VideoCameraIcon } from './icons';
 
 interface YoutubeEmbedProps {
   youtubeUrl: string;
@@ -17,7 +17,7 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall = false
   if (!urlInfo) {
     if (youtubeUrl) {
       return (
-        <div className="rounded-xl glass-well p-3 text-center">
+        <div className="rounded-xl glass-well px-3.5 py-2 text-center">
           <p className="text-brand-error text-xs">{t('motivational.invalidUrl')}</p>
         </div>
       );
@@ -48,36 +48,49 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall = false
     src = `https://www.youtube.com/embed/${encodeURIComponent(urlInfo.id)}?${params.toString()}`;
   }
 
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-medium text-brand-text-dim">
-          <VideoCameraIcon className="w-3.5 h-3.5 text-brand-accent" />
-          <span>{t('motivational.iframeTitle')}</span>
-        </div>
+  if (collapsed) {
+    return (
+      <div className="flex justify-center">
         <button
           type="button"
-          onClick={() => setCollapsed((prev) => !prev)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-well text-[11px] font-medium text-brand-text-dim hover:text-brand-text transition-colors"
+          onClick={() => setCollapsed(false)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-well text-xs font-medium text-brand-text-dim hover:text-brand-text transition-colors"
         >
-          <span>{collapsed ? t('practice.showVideo') : t('practice.hideVideo')}</span>
-          <ChevronDownIcon className={`w-3 h-3 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+          <VideoCameraIcon className="w-3.5 h-3.5 text-brand-accent" />
+          <span>{t('practice.showVideo')}</span>
         </button>
       </div>
+    );
+  }
 
-      {!collapsed && (
-        <div className={`w-full mx-auto aspect-video transition-all duration-300 ${isSmall ? 'max-w-sm' : 'max-w-md'}`}>
-          <iframe
-            src={src}
-            title={t('motivational.iframeTitle')}
-            loading="lazy"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            referrerPolicy="strict-origin-when-cross-origin"
-            allowFullScreen
-            className="w-full h-full rounded-xl bg-black shadow-lg ring-1 ring-white/10"
-          />
-        </div>
-      )}
+  return (
+    <div
+      className="group relative w-full mx-auto aspect-video rounded-2xl overflow-hidden bg-black shadow-[0_18px_42px_-16px_rgba(15,13,11,0.55)] ring-1 ring-white/10 transition-all duration-300"
+      style={{
+        maxWidth: isSmall
+          ? 'min(28rem, calc(24vh * 16 / 9))'
+          : 'min(36rem, calc(29vh * 16 / 9))',
+      }}
+    >
+      <iframe
+        src={src}
+        title={t('motivational.iframeTitle')}
+        loading="lazy"
+        allow="autoplay; encrypted-media; picture-in-picture"
+        referrerPolicy="strict-origin-when-cross-origin"
+        allowFullScreen
+        className="w-full h-full"
+      />
+      <button
+        type="button"
+        onClick={() => setCollapsed(true)}
+        aria-label={t('practice.hideVideo')}
+        title={t('practice.hideVideo')}
+        className="absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/80 text-white text-[11px] font-medium backdrop-blur-md border border-white/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+      >
+        <EyeSlashIcon className="w-3.5 h-3.5" />
+        <span>{t('practice.hideVideo')}</span>
+      </button>
     </div>
   );
 };

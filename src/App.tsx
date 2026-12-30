@@ -13,8 +13,14 @@ import { VaultService, type VaultHandle } from './services/vaultService';
 import { loadSession, signOut, type HodoiSession } from './services/hodoiAuth';
 import { clearActivityQueue, getPendingActivityCount } from './services/activitySync';
 import { isTauri } from './services/runtime';
+import {
+  checkForAppUpdate,
+  getDesktopAppVersion,
+  type AppUpdateHandle,
+  type UpdateDownloadProgress,
+} from './services/updaterService';
 import { useI18n } from './i18n';
-import { ArrowUpTrayIcon } from './components/icons';
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, SpinnerIcon, XMarkIcon } from './components/icons';
 
 type AppView = 'onboarding' | 'vault_library' | 'vault_panel' | 'vault_practice' | 'vault_listen' | 'guides' | 'settings' | 'account';
 
@@ -82,6 +88,106 @@ const App: React.FC = () => {
 
   const [session, setSession] = useState<HodoiSession | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<AppUpdateHandle | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateCheckMessage, setUpdateCheckMessage] = useState<{ tone: 'neutral' | 'success' | 'error'; text: string } | null>(null);
+  const availableUpdateRef = useRef<AppUpdateHandle | null>(null);
+  availableUpdateRef.current = availableUpdate;
+
+  const replaceAvailableUpdate = useCallback((next: AppUpdateHandle | null) => {
+    const prev = availableUpdateRef.current;
+    if (prev && prev !== next) {
+      void prev.close();
+    }
+    setAvailableUpdate(next);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    getDesktopAppVersion().then((ver) => {
+      if (!cancelled) setAppVersion(ver);
+    });
+    // Silent single startup update check in production builds only (no background polling).
+    let timer: number | null = null;
+    if (!import.meta.env.DEV) {
+      timer = window.setTimeout(() => {
+        checkForAppUpdate()
+          .then((found) => {
+            if (cancelled) {
+              void found?.close();
+              return;
+            }
+            if (found) {
+              replaceAvailableUpdate(found);
+            }
+          })
+          .catch(() => {
+            // Silently ignore offline/network errors during startup check.
+          });
+      }, 2500);
+    }
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+      if (availableUpdateRef.current) {
+        void availableUpdateRef.current.close();
+        availableUpdateRef.current = null;
+      }
+    };
+  }, [replaceAvailableUpdate]);
+
+  const handleManualCheckForUpdates = useCallback(async () => {
+    if (!isTauri() || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateCheckMessage(null);
+    setUpdateError(null);
+    try {
+      const found = await checkForAppUpdate();
+      if (found) {
+        replaceAvailableUpdate(found);
+        setUpdateCheckMessage({
+          tone: 'success',
+          text: t('settings.updateAvailable', { version: found.version }),
+        });
+      } else {
+        replaceAvailableUpdate(null);
+        setUpdateCheckMessage({
+          tone: 'neutral',
+          text: t('settings.upToDate'),
+        });
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setUpdateCheckMessage({
+        tone: 'error',
+        text: t('settings.checkFailed', { reason }),
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, replaceAvailableUpdate, t]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!availableUpdate || installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    setUpdateProgress({ downloadedBytes: 0, totalBytes: null, percent: 0, stage: 'downloading' });
+    try {
+      await availableUpdate.installAndRelaunch((progress) => {
+        setUpdateProgress(progress);
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setUpdateError(t('updater.installFailed', { reason }));
+      setInstallingUpdate(false);
+    }
+  }, [availableUpdate, installingUpdate, t]);
 
   const refreshPendingCount = useCallback(() => {
     setPendingCount(getPendingActivityCount());
@@ -428,6 +534,11 @@ const App: React.FC = () => {
       onToggleTheme={() => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'))}
       sidebarCollapsed={sidebarCollapsed}
       onToggleSidebar={toggleSidebar}
+      availableUpdateVersion={availableUpdate?.version ?? null}
+      onOpenUpdateModal={() => {
+        setUpdateError(null);
+        setUpdateModalOpen(true);
+      }}
       lockViewport={view === 'vault_practice' || view === 'vault_listen'}
     >
       {view === 'onboarding' && (
@@ -539,6 +650,15 @@ const App: React.FC = () => {
           onChangeTheme={setTheme}
           onOpenGuides={() => setView('guides')}
           onStorageChanged={handleStorageChanged}
+          appVersion={appVersion}
+          availableUpdateVersion={availableUpdate?.version ?? null}
+          checkingUpdate={checkingUpdate}
+          updateCheckMessage={updateCheckMessage}
+          onCheckForUpdates={handleManualCheckForUpdates}
+          onOpenUpdateModal={() => {
+            setUpdateError(null);
+            setUpdateModalOpen(true);
+          }}
         />
       )}
 
@@ -581,6 +701,111 @@ const App: React.FC = () => {
             setView('vault_practice');
           }}
         />
+      )}
+
+      {updateModalOpen && availableUpdate && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('updater.modalTitle')}
+          onClick={() => {
+            if (!installingUpdate) setUpdateModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl glass-modal p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-xl bg-brand-accent/15 text-brand-accent flex items-center justify-center shrink-0">
+                  <ArrowDownTrayIcon className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-semibold text-white">{t('updater.modalTitle')}</h3>
+                  <p className="mt-0.5 font-mono text-xs text-brand-text-dim tabular-nums">
+                    v{availableUpdate.currentVersion} → <span className="text-brand-accent font-semibold">v{availableUpdate.version}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={() => setUpdateModalOpen(false)}
+                className="p-1.5 rounded-full text-brand-text-dim hover:text-white hover:bg-white/[0.06] disabled:opacity-40"
+                aria-label={t('common.close')}
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-brand-text-dim rounded-xl glass-well px-3.5 py-2.5">
+              {t('updater.dataSafeNote')}
+            </p>
+
+            {availableUpdate.body && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-text-dim">
+                  {t('updater.releaseNotes')}
+                </p>
+                <div className="max-h-36 overflow-y-auto rounded-xl glass-well p-3 text-xs leading-relaxed text-brand-text whitespace-pre-wrap select-text">
+                  {availableUpdate.body}
+                </div>
+              </div>
+            )}
+
+            {installingUpdate && updateProgress && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-brand-text-dim">
+                  <span className="inline-flex items-center gap-1.5">
+                    <SpinnerIcon className="w-3.5 h-3.5 text-brand-accent" />
+                    {updateProgress.stage === 'installing'
+                      ? t('updater.installing')
+                      : updateProgress.percent !== null
+                        ? t('updater.downloading', { percent: updateProgress.percent })
+                        : t('updater.downloadingUnknown')}
+                  </span>
+                  {updateProgress.percent !== null && (
+                    <span className="font-mono tabular-nums">{updateProgress.percent}%</span>
+                  )}
+                </div>
+                <div className="w-full h-1.5 rounded-full hm-empty overflow-hidden">
+                  <div
+                    className="h-full bg-brand-accent rounded-full transition-all duration-200"
+                    style={{ width: `${updateProgress.percent ?? 35}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {updateError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-brand-error">
+                {updateError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={() => setUpdateModalOpen(false)}
+                className="px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.08] hover:bg-white/[0.11] text-sm text-white disabled:opacity-40 transition-colors"
+              >
+                {t('updater.later')}
+              </button>
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={() => void handleInstallUpdate()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-brand-accent text-white font-semibold text-sm shadow-[0_8px_20px_-8px_rgba(235,84,50,0.65)] hover:opacity-95 disabled:opacity-50 transition-all"
+              >
+                {installingUpdate && <SpinnerIcon className="w-4 h-4" />}
+                {t('updater.installAndRestart')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </AppShell>
   );

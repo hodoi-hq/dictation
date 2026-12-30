@@ -14,6 +14,7 @@ import {
   type SaveAiTranslationInput,
 } from '../services/aiTranslationService';
 import {
+  ArrowDownTrayIcon,
   BookOpenIcon,
   CheckIcon,
   FolderOpenIcon,
@@ -30,6 +31,12 @@ interface SettingsViewProps {
   onChangeTheme: (theme: 'dark' | 'light') => void;
   onOpenGuides?: () => void;
   onStorageChanged: () => void | Promise<void>;
+  appVersion?: string | null;
+  availableUpdateVersion?: string | null;
+  checkingUpdate?: boolean;
+  updateCheckMessage?: { tone: 'neutral' | 'success' | 'error'; text: string } | null;
+  onCheckForUpdates?: () => void | Promise<void>;
+  onOpenUpdateModal?: () => void;
 }
 
 const LANGUAGES: { value: AppLanguage; labelKey: TranslationKey }[] = [
@@ -66,6 +73,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({
   onChangeTheme,
   onOpenGuides,
   onStorageChanged,
+  appVersion = null,
+  availableUpdateVersion = null,
+  checkingUpdate = false,
+  updateCheckMessage = null,
+  onCheckForUpdates,
+  onOpenUpdateModal,
 }) => {
   const { t, lang, setLang, translatePref, setTranslatePref } = useI18n();
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
@@ -671,6 +684,68 @@ const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
           )}
+        </section>
+      )}
+
+      {isTauri() && onCheckForUpdates && (
+        <section className={cardClass}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent/15 text-brand-accent">
+                <ArrowDownTrayIcon className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-white">{t('settings.updatesTitle')}</h2>
+                <p className="mt-1 text-xs text-brand-text-dim">{t('settings.updatesDesc')}</p>
+              </div>
+            </div>
+            {appVersion && (
+              <span className="rounded-full glass-well px-3 py-1 font-mono text-xs font-semibold text-brand-text-dim tabular-nums">
+                v{appVersion}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            {availableUpdateVersion && onOpenUpdateModal ? (
+              <button
+                type="button"
+                onClick={onOpenUpdateModal}
+                className="inline-flex items-center gap-2 rounded-full bg-brand-accent px-4 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(235,84,50,0.65)] hover:opacity-95 transition-all"
+              >
+                <ArrowDownTrayIcon className="h-4 w-4" />
+                {t('settings.updateNow')} (v{availableUpdateVersion})
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void onCheckForUpdates()}
+              disabled={checkingUpdate}
+              className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.06] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/[0.11] disabled:opacity-50"
+            >
+              {checkingUpdate ? (
+                <>
+                  <SpinnerIcon className="h-4 w-4" />
+                  {t('settings.checkingUpdates')}
+                </>
+              ) : (
+                t('settings.checkUpdates')
+              )}
+            </button>
+            {updateCheckMessage && (
+              <span
+                className={`text-xs ${
+                  updateCheckMessage.tone === 'error'
+                    ? 'text-brand-error'
+                    : updateCheckMessage.tone === 'success'
+                      ? 'text-brand-success'
+                      : 'text-brand-text-dim'
+                }`}
+              >
+                {updateCheckMessage.text}
+              </span>
+            )}
+          </div>
         </section>
       )}
 

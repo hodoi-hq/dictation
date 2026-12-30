@@ -16,6 +16,8 @@ texts are available in each package distribution and at the upstream repositorie
 | `@tauri-apps/plugin-dialog` | MIT OR Apache-2.0 | Native file and folder picker |
 | `@tauri-apps/plugin-opener` | MIT OR Apache-2.0 | Open vault folders and OAuth links |
 | `@tauri-apps/plugin-store` | MIT OR Apache-2.0 | Persistent session store |
+| `@tauri-apps/plugin-updater` | MIT OR Apache-2.0 | Signed in-app update checker and installer |
+| `@tauri-apps/plugin-process` | MIT OR Apache-2.0 | Relaunch desktop app after installing an update |
 | `@fabianlars/tauri-plugin-oauth` | MIT OR Apache-2.0 | OAuth loopback JS bindings |
 | `@tauri-apps/cli` | Apache-2.0 OR MIT | Tauri CLI (development) |
 | `vite` | MIT | Build tool (development) |
@@ -37,6 +39,8 @@ texts are available in each package distribution and at the upstream repositorie
 | `tauri-plugin-opener` | Apache-2.0 OR MIT | Open folders and authorization URLs |
 | `tauri-plugin-store` | Apache-2.0 OR MIT | Persistent session storage |
 | `tauri-plugin-oauth` | MIT OR Apache-2.0 | Localhost OAuth loopback server |
+| `tauri-plugin-updater` | Apache-2.0 OR MIT | Signed desktop auto-update verification and download |
+| `tauri-plugin-process` | Apache-2.0 OR MIT | Restart app after update installation |
 | `serde` | MIT OR Apache-2.0 | Serialization |
 | `serde_json` | MIT OR Apache-2.0 | JSON serialization |
 | `url` | MIT OR Apache-2.0 | OAuth, AI endpoint, and YouTube URL validation |

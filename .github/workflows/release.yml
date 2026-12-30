@@ -102,6 +102,8 @@ jobs:
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: 'HODOI Dictation v__VERSION__'
@@ -125,11 +127,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Generate and upload SHA256SUMS.txt to draft release
+      - name: Generate and upload SHA256SUMS.txt and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: v${{ needs.verify-release.outputs.version }}
           REPO: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           workdir="$RUNNER_TEMP/release-assets"
           mkdir -p "$workdir"
@@ -141,3 +144,6 @@ jobs:
           )
           cat "$workdir/SHA256SUMS.txt"
           gh release upload "$RELEASE_TAG" "$workdir/SHA256SUMS.txt" --repo "$REPO" --clobber
+          if [ "$REF_TYPE" = "tag" ]; then
+            gh release edit "$RELEASE_TAG" --draft=false --latest --repo "$REPO"
+          fi

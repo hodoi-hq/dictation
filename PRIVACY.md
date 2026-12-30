@@ -35,10 +35,15 @@ requests happen only for the features below:
      OpenRouter, DeepSeek, Kilo, or your custom/local endpoint).
    - Your API key is sent only to your chosen provider endpoint and is never exported into `.zip`
      vaults or sent to HODOI.
-3. **Typography (Google Fonts)**:
+3. **Signed App Updates (GitHub Releases)**:
+   - On desktop startup (and when you click **Check for updates** in **Settings**), the app fetches
+     a single small metadata file (`latest.json`) from this repository's official GitHub Releases
+     endpoint to check whether a newer signed release exists. No personal data is sent, and no
+     background polling timer runs.
+4. **Typography (Google Fonts)**:
    - The app stylesheet loads `Inter` and `JetBrains Mono` from `fonts.googleapis.com` /
      `fonts.gstatic.com` when online, and gracefully falls back to system fonts when offline.
-4. **HODOI Connect (optional & disabled unless configured)**:
+5. **HODOI Connect (optional & disabled unless configured)**:
    - If a build is configured with HODOI Connect and you explicitly sign in with consent
      (`2026-dictation-v1`), finishing a practice session or clicking **Sync now** can send
      privacy-preserving aggregate metrics (`duration_sec`, `blocks_solved`, `accuracy_pct`,

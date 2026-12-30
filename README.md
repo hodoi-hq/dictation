@@ -1,14 +1,17 @@
-# HODOI Dictation
-
 <div align="center">
+
+<img src="docs/screenshots/hero-banner.png" alt="HODOI Dictation — Offline-first Dictation & Listening Studio" width="900" />
+
+<h1>HODOI Dictation</h1>
 
 **Offline-first dictation and listening practice studio for Windows and macOS.**
 
 [![CI](https://github.com/hodoi-hq/dictation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hodoi-hq/dictation/actions/workflows/ci.yml)
-[![Release](https://github.com/hodoi-hq/dictation/actions/workflows/release.yml/badge.svg)](https://github.com/hodoi-hq/dictation/releases)
+[![Release](https://img.shields.io/github/v/release/hodoi-hq/dictation?color=d9623b)](https://github.com/hodoi-hq/dictation/releases)
+[![Downloads](https://img.shields.io/github/downloads/hodoi-hq/dictation/total?color=2f855a)](https://github.com/hodoi-hq/dictation/releases)
 [![License Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Download](#download--install) · [Features](#features) · [Architecture](#architecture) · [Development](#development) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md)
+[Screenshots](#screenshots) · [Download](#download--install) · [Features](#features) · [Architecture](#architecture) · [Development](#development) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -25,6 +28,21 @@ HODOI Dictation is a local-first desktop app built with **Tauri v2, React, TypeS
 - **Optional Bilingual Translation**: Prefers YouTube's native translated caption track; optionally falls back to your own OpenAI-compatible AI API key (BYOK — Gemini, OpenAI, OpenRouter, DeepSeek, custom/local endpoints) configured in **Settings**.
 - **Warm Paper × Liquid Glass UI**: Light and Dark themes, collapsible sidebar (`Ctrl+B`), built-in visual slideshow Guides, and **English / Vietnamese / Chinese** interface languages.
 - **Optional HODOI Connect (Dormant by Default)**: Privacy-preserving PKCE sign-in and offline activity queue stay disabled unless explicitly configured.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/01-vault-light.png" alt="Vault Studio and Practice Activity Heatmap (Light Mode)" width="49%" />
+  <img src="docs/screenshots/02-vault-dark.png" alt="Vault Studio and Chinese HSK Library (Dark Mode)" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/03-dictation-studio.png" alt="Dictation Studio with Instant Diff and Bilingual Translation" width="49%" />
+  <img src="docs/screenshots/04-listen-only.png" alt="Listen Only Mode with Synchronized Bilingual Transcript" width="49%" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/05-guides.png" alt="Built-in Visual Slideshow Guides" width="49%" />
+  <img src="docs/screenshots/06-settings.png" alt="Settings: Storage, Languages, BYOK AI Translation and Updates" width="49%" />
+</p>
 
 ## Download & Install
 

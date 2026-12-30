@@ -107,6 +107,11 @@ node .github/scripts/verify_ci.mjs all
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, verification commands, and the pull request workflow.
 
+## Disclaimer
+
+- **Educational use only**: HODOI Dictation is provided strictly for personal, non-commercial language learning and educational purposes. Users are solely responsible for ensuring that any local audio/subtitle files, YouTube links, community Vaults, or third-party AI API keys they use comply with applicable copyright laws and platform terms of service.
+- **Official downloads only**: Always download pre-built installers exclusively from this repository's official [GitHub Releases](https://github.com/hodoi-hq/dictation/releases) page (and verify against `SHA256SUMS.txt`). The authors and maintainers are not responsible for any modified, repackaged, or malicious builds obtained from third-party websites, mirrors, or unofficial channels.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

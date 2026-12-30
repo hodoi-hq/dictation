@@ -42,3 +42,8 @@ Hướng dẫn này dành cho mọi người, không cần biết kỹ thuật.
 
 - Toàn bộ tệp âm thanh, phụ đề `.srt`, tiến trình luyện tập và API key AI (nếu bạn tự cấu hình trong **Cài đặt**) đều chỉ lưu trên máy của bạn và **không bao giờ** bị đưa vào tệp `.zip` khi xuất Vault.
 - Xem chi tiết tại [PRIVACY.md](PRIVACY.md).
+
+## 6. Miễn trừ trách nhiệm
+
+- **Chỉ phục vụ mục đích học tập (Education only)**: HODOI Dictation được phát triển chỉ nhằm mục đích tự học ngôn ngữ cá nhân, phi thương mại. Người dùng tự chịu trách nhiệm đối với nội dung tệp cục bộ, liên kết YouTube hoặc khóa API bên thứ ba mà mình sử dụng.
+- **Chỉ tải từ nguồn chính thức**: Dự án không chịu trách nhiệm đối với bất kỳ rủi ro, mã độc hoặc sự cố nào phát sinh nếu người dùng tải tệp cài đặt từ bất kỳ trang web, liên kết hoặc nguồn chia sẻ nào khác ngoài trang [GitHub Releases chính thức](https://github.com/hodoi-hq/dictation/releases) của dự án.

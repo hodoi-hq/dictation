@@ -1625,8 +1625,8 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           </div>
 
           {youtubeUrl && mediaMode === 'audio' && (
-            <div className="shrink-0 animate-fade-in">
-              <YoutubeEmbed youtubeUrl={youtubeUrl} isSmall={!!diff} />
+            <div className="flex-1 min-h-0 flex items-start justify-center pt-0.5 animate-fade-in">
+              <YoutubeEmbed youtubeUrl={youtubeUrl} />
             </div>
           )}
         </div>

@@ -65,11 +65,11 @@ const YoutubeEmbed: React.FC<YoutubeEmbedProps> = ({ youtubeUrl, isSmall = false
 
   return (
     <div
-      className="group relative w-full mx-auto aspect-video rounded-2xl overflow-hidden bg-black shadow-[0_18px_42px_-16px_rgba(15,13,11,0.55)] ring-1 ring-white/10 transition-all duration-300"
+      className="group relative w-full mx-auto aspect-video max-h-full rounded-2xl overflow-hidden bg-black shadow-[0_18px_42px_-16px_rgba(15,13,11,0.55)] ring-1 ring-white/10"
       style={{
         maxWidth: isSmall
-          ? 'min(28rem, calc(24vh * 16 / 9))'
-          : 'min(36rem, calc(29vh * 16 / 9))',
+          ? 'min(100%, calc(38vh * 16 / 9))'
+          : 'min(100%, calc(45vh * 16 / 9))',
       }}
     >
       <iframe

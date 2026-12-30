@@ -13,8 +13,8 @@ texts are available in each package distribution and at the upstream repositorie
 | `phonemize` | MIT | Phonemization dependency |
 | `@tauri-apps/api` | Apache-2.0 OR MIT | Tauri frontend API |
 | `@tauri-apps/plugin-fs` | MIT OR Apache-2.0 | Filesystem access |
-| `@tauri-apps/plugin-dialog` | MIT OR Apache-2.0 | Native folder picker |
-| `@tauri-apps/plugin-opener` | MIT OR Apache-2.0 | Open system browser for OAuth |
+| `@tauri-apps/plugin-dialog` | MIT OR Apache-2.0 | Native file and folder picker |
+| `@tauri-apps/plugin-opener` | MIT OR Apache-2.0 | Open vault folders and OAuth links |
 | `@tauri-apps/plugin-store` | MIT OR Apache-2.0 | Persistent session store |
 | `@fabianlars/tauri-plugin-oauth` | MIT OR Apache-2.0 | OAuth loopback JS bindings |
 | `@tauri-apps/cli` | Apache-2.0 OR MIT | Tauri CLI (development) |
@@ -33,15 +33,16 @@ texts are available in each package distribution and at the upstream repositorie
 | `tauri` | Apache-2.0 OR MIT | Desktop application shell |
 | `tauri-build` | Apache-2.0 OR MIT | Tauri build script |
 | `tauri-plugin-fs` | Apache-2.0 OR MIT | Filesystem commands |
-| `tauri-plugin-dialog` | Apache-2.0 OR MIT | Folder selection dialog |
-| `tauri-plugin-opener` | Apache-2.0 OR MIT | Open authorization URL in browser |
+| `tauri-plugin-dialog` | Apache-2.0 OR MIT | Native file/folder selection dialogs |
+| `tauri-plugin-opener` | Apache-2.0 OR MIT | Open folders and authorization URLs |
 | `tauri-plugin-store` | Apache-2.0 OR MIT | Persistent session storage |
 | `tauri-plugin-oauth` | MIT OR Apache-2.0 | Localhost OAuth loopback server |
 | `serde` | MIT OR Apache-2.0 | Serialization |
 | `serde_json` | MIT OR Apache-2.0 | JSON serialization |
-| `url` | MIT OR Apache-2.0 | OAuth and YouTube URL parsing |
-| `reqwest` | MIT OR Apache-2.0 | YouTube player metadata and subtitle HTTP requests (rustls-tls, json) |
-| `tokio` | MIT OR Apache-2.0 | Async filesystem operations for YouTube subtitle import |
+| `url` | MIT OR Apache-2.0 | OAuth, AI endpoint, and YouTube URL validation |
+| `reqwest` | MIT OR Apache-2.0 | Bounded HTTPS requests for YouTube subtitles and optional BYOK AI translation (`rustls-tls`, `json`) |
+| `tokio` | MIT | Async runtime and non-blocking disk I/O |
+| `zip` | MIT | Community vault `.zip` archive export and hardened import |
 
 Transitive dependencies retain their own licenses as declared in their package metadata. No
 GPL/AGPL/SSPL dependencies are direct dependencies of this project.

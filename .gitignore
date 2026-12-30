@@ -11,3 +11,15 @@ src-tauri/gen/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+*.pem
+*.key
+*.p12
+*.pfx
+AGENTS.md
+PROJECT_PROFILE.md

@@ -1882,7 +1882,7 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(moved.join("meta_vault.json")).unwrap()).unwrap();
         assert_eq!(
             moved_meta["folder_path"],
-            json!(fs::canonicalize(&moved).unwrap().to_string_lossy())
+            json!(display_path(&fs::canonicalize(&moved).unwrap()))
         );
     }
 }

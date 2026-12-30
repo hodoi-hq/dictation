@@ -1,0 +1,28 @@
+# Public documentation, legal notices, and governance
+/README.md @anpc849
+/INSTALL_VI.md @anpc849
+/PRIVACY.md @anpc849
+/CONTRIBUTING.md @anpc849
+/SECURITY.md @anpc849
+/LICENSE @anpc849
+/THIRD_PARTY_NOTICES.md @anpc849
+/.github/ @anpc849
+
+# Dependencies, build, and desktop packaging
+/package.json @anpc849
+/package-lock.json @anpc849
+/vite.config.ts @anpc849
+/index.html @anpc849
+/src-tauri/Cargo.toml @anpc849
+/src-tauri/Cargo.lock @anpc849
+/src-tauri/tauri.conf.json @anpc849
+/src-tauri/capabilities/ @anpc849
+
+# Security-critical filesystem, network, and auth boundaries
+/src-tauri/src/lib.rs @anpc849
+/src-tauri/src/storage.rs @anpc849
+/src-tauri/src/youtube.rs @anpc849
+/src-tauri/src/ai_translate.rs @anpc849
+/src/services/hodoiAuth.ts @anpc849
+/src/services/activitySync.ts @anpc849
+/src/services/vaultService.ts @anpc849

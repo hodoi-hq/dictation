@@ -7,40 +7,28 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  publish-tauri:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos-latest
-            args: --target universal-apple-darwin
-          - platform: ubuntu-latest
-            args: ''
-          - platform: windows-latest
-            args: ''
-
-    runs-on: ${{ matrix.platform }}
-
+  verify-release:
+    name: Verify version and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          node-version: 24
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
           cache: npm
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-latest'
+      - name: Install Linux Tauri system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -53,23 +41,103 @@ jobs:
             libssl-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Typecheck and test
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "src-tauri -> target"
+      - name: Verify tracked files, version parity, and tag match
         run: |
+          node .github/scripts/verify_ci.mjs tracked-files
+          node .github/scripts/verify_ci.mjs tag-match
+      - name: Export manifest version
+        id: meta
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Install frontend dependencies and test
+        run: |
+          npm ci
           npm run typecheck
           npm test
+          npm run build
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build and draft release
-        uses: tauri-apps/tauri-action@v0
+  build-release:
+    name: Build ${{ matrix.label }}
+    needs: verify-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows (x64 .exe + .msi)
+            platform: windows-latest
+            args: ''
+            targets: ''
+          - label: macOS (Universal .dmg)
+            platform: macos-latest
+            args: --target universal-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 35
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "src-tauri -> target"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build desktop installer and upload to draft release
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: 'HODOI Dictation v__VERSION__'
-          releaseBody: 'Download the installer for your platform below. See INSTALL_VI.md for installation help.'
+          releaseBody: |
+            ## Downloads
+
+            - **Windows**: Download `*-setup.exe` (recommended) or `*.msi`.
+            - **macOS**: Download `*_universal.dmg` (Apple Silicon & Intel).
+            - **Checksums**: Verify your download against `SHA256SUMS.txt`.
+
+            See [INSTALL_VI.md](https://github.com/hodoi-hq/dictation/blob/main/INSTALL_VI.md) for a step-by-step installation guide (including Windows SmartScreen and macOS Gatekeeper notes for unsigned open-source builds).
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  checksums:
+    name: Publish SHA256SUMS.txt
+    needs: [verify-release, build-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Generate and upload SHA256SUMS.txt to draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: v${{ needs.verify-release.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          workdir="$RUNNER_TEMP/release-assets"
+          mkdir -p "$workdir"
+          gh release download "$RELEASE_TAG" --repo "$REPO" --dir "$workdir"
+          rm -f "$workdir/SHA256SUMS.txt"
+          (
+            cd "$workdir"
+            LC_ALL=C sha256sum * > SHA256SUMS.txt
+          )
+          cat "$workdir/SHA256SUMS.txt"
+          gh release upload "$RELEASE_TAG" "$workdir/SHA256SUMS.txt" --repo "$REPO" --clobber

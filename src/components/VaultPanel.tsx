@@ -360,6 +360,8 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   className="text-base font-semibold text-brand-text glass-input rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-accent/35"
@@ -498,19 +500,19 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5">
             <div className="rounded-xl glass-well p-3">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.total')}</div>
-              <div className="font-dot text-2xl text-brand-text mt-1 tabular-nums">{stats.total}</div>
+              <div className="font-sans text-2xl font-bold tracking-tight text-brand-text mt-1 tabular-nums">{stats.total}</div>
             </div>
             <div className="rounded-xl glass-well p-3">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.completed')}</div>
-              <div className="font-dot text-2xl text-brand-success mt-1 tabular-nums">{stats.completed}</div>
+              <div className="font-sans text-2xl font-bold tracking-tight text-brand-success mt-1 tabular-nums">{stats.completed}</div>
             </div>
             <div className="rounded-xl glass-well p-3">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.pending')}</div>
-              <div className="font-dot text-2xl text-brand-warning mt-1 tabular-nums">{stats.pending}</div>
+              <div className="font-sans text-2xl font-bold tracking-tight text-brand-warning mt-1 tabular-nums">{stats.pending}</div>
             </div>
             <div className="rounded-xl glass-well p-3">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-brand-text-dim">{t('vaultPanel.progress')}</div>
-              <div className="font-dot text-2xl text-brand-accent mt-1 tabular-nums">{completionRate.toFixed(1)}%</div>
+              <div className="font-sans text-2xl font-bold tracking-tight text-brand-accent mt-1 tabular-nums">{completionRate.toFixed(1)}%</div>
             </div>
           </div>
           <div>
@@ -559,7 +561,10 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
           ))}
         </div>
         <input
-          type="search"
+          type="text"
+          inputMode="search"
+          autoComplete="off"
+          spellCheck={false}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={t('vaultPanel.searchItems')}
@@ -995,11 +1000,16 @@ const VaultPanel: React.FC<VaultPanelProps> = ({
             <h4 className="text-base font-semibold text-white">{t('vaultPanel.motivationalVideoModalTitle')}</h4>
             <div className="space-y-2">
               <input
-                type="url"
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
                 value={tempYouTubeUrl}
                 onChange={(e) => handleYouTubeUrlChange(e.target.value)}
                 placeholder={t('vaultPanel.motivationalVideoPlaceholder')}
-                className="w-full px-3.5 py-2.5 bg-black/40 border border-white/[0.08] rounded-xl text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/40"
+                className="w-full px-3.5 py-2.5 glass-input rounded-xl text-sm text-brand-text placeholder-brand-text-dim focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent"
               />
               <p className="text-[11px] text-brand-text-dim">
                 {t('vaultPanel.motivationalVideoHint')}

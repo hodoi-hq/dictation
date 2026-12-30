@@ -45,6 +45,8 @@ const en = {
   'nav.guest': 'Guest',
   'nav.showSidebar': 'Show Sidebar',
   'nav.zenMode': 'Zen Mode',
+  'nav.collapseSidebar': 'Collapse sidebar (Ctrl+B)',
+  'nav.expandSidebar': 'Expand sidebar (Ctrl+B)',
 
   // Theme
   'theme.light': 'Light',
@@ -174,6 +176,9 @@ const en = {
   'practice.hideVideo': 'Hide video',
   'practice.showVideo': 'Show video',
   'practice.listenOnly': 'Listen Only',
+  'practice.dictationTab': 'Dictation',
+  'practice.displayOptions': 'Display',
+  'practice.soundOptions': 'Sound effects',
   'practice.speed': 'Speed',
   'practice.settings': 'Settings',
   'practice.correctSound': 'Correct sound',
@@ -545,6 +550,8 @@ const vi: Record<TranslationKey, string> = {
   'nav.guest': 'Khách',
   'nav.showSidebar': 'Hiện thanh bên',
   'nav.zenMode': 'Chế độ Zen',
+  'nav.collapseSidebar': 'Thu gọn thanh bên (Ctrl+B)',
+  'nav.expandSidebar': 'Mở rộng thanh bên (Ctrl+B)',
 
   // Theme
   'theme.light': 'Sáng',
@@ -674,6 +681,9 @@ const vi: Record<TranslationKey, string> = {
   'practice.hideVideo': 'Ẩn video',
   'practice.showVideo': 'Hiện video',
   'practice.listenOnly': 'Chỉ nghe',
+  'practice.dictationTab': 'Chép chính tả',
+  'practice.displayOptions': 'Hiển thị',
+  'practice.soundOptions': 'Âm thanh phản hồi',
   'practice.speed': 'Tốc độ',
   'practice.settings': 'Cài đặt',
   'practice.correctSound': 'Âm thanh đúng',
@@ -1043,6 +1053,8 @@ const zh: Record<TranslationKey, string> = {
   'nav.guest': '访客',
   'nav.showSidebar': '显示侧边栏',
   'nav.zenMode': '禅模式',
+  'nav.collapseSidebar': '收起侧边栏 (Ctrl+B)',
+  'nav.expandSidebar': '展开侧边栏 (Ctrl+B)',
 
   // Theme
   'theme.light': '浅色',
@@ -1172,6 +1184,9 @@ const zh: Record<TranslationKey, string> = {
   'practice.hideVideo': '隐藏视频',
   'practice.showVideo': '显示视频',
   'practice.listenOnly': '只听',
+  'practice.dictationTab': '听写',
+  'practice.displayOptions': '显示',
+  'practice.soundOptions': '提示音效',
   'practice.speed': '语速',
   'practice.settings': '设置',
   'practice.correctSound': '正确音效',

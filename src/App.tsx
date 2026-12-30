@@ -49,7 +49,24 @@ const App: React.FC = () => {
   const [onboardingImporting, setOnboardingImporting] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const [onboardingName, setOnboardingName] = useState('');
-  const [focusMode, setFocusMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dictation-sidebarCollapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('dictation-sidebarCollapsed', String(next));
+      } catch {
+        // Ignore storage failures.
+      }
+      return next;
+    });
+  }, []);
   const [practiceStartFresh, setPracticeStartFresh] = useState(false);
   const autoOpenedRef = useRef(false);
 
@@ -214,7 +231,6 @@ const App: React.FC = () => {
     setVaultItem(item);
     setYoutubeUrl(vaultMetadata?.motivational_youtube_url || '');
     setPracticeStartFresh(startFresh);
-    setFocusMode(false);
     setView(mode === 'listen' ? 'vault_listen' : 'vault_practice');
   };
 
@@ -223,7 +239,6 @@ const App: React.FC = () => {
     setPracticeSet(null);
     setMediaUrl(null);
     setVaultItem(null);
-    setFocusMode(false);
     setVaultMetadata(metadata);
     setVaultHandle(handle);
     setView('vault_panel');
@@ -256,7 +271,6 @@ const App: React.FC = () => {
     setPracticeSet(null);
     setMediaUrl(null);
     setVaultItem(null);
-    setFocusMode(false);
     setView('vault_panel');
     setHeatmapKey(prev => prev + 1);
   };
@@ -412,8 +426,8 @@ const App: React.FC = () => {
       }}
       theme={theme}
       onToggleTheme={() => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'))}
-      focusMode={focusMode}
-      onToggleFocusMode={() => setFocusMode(prev => !prev)}
+      sidebarCollapsed={sidebarCollapsed}
+      onToggleSidebar={toggleSidebar}
       lockViewport={view === 'vault_practice' || view === 'vault_listen'}
     >
       {view === 'onboarding' && (
@@ -440,6 +454,8 @@ const App: React.FC = () => {
                 <input
                   id="onboarding-vault-name"
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={onboardingName}
                   onChange={(e) => setOnboardingName(e.target.value)}
                   placeholder={t('onboarding.vaultNamePlaceholder')}
@@ -502,7 +518,6 @@ const App: React.FC = () => {
           vaultHandle={vaultHandle}
           onStartPractice={handleVaultPractice}
           onBackToVaultSelector={() => {
-            setFocusMode(false);
             setView('vault_library');
             setHeatmapKey(prev => prev + 1);
           }}
@@ -551,8 +566,6 @@ const App: React.FC = () => {
           onUpdateVaultMetadata={handleUpdateVaultMetadata}
           onSwitchToListen={() => setView('vault_listen')}
           startFresh={practiceStartFresh}
-          focusMode={focusMode}
-          onToggleFocusMode={() => setFocusMode(prev => !prev)}
         />
       )}
 
@@ -567,8 +580,6 @@ const App: React.FC = () => {
             setPracticeStartFresh(false);
             setView('vault_practice');
           }}
-          focusMode={focusMode}
-          onToggleFocusMode={() => setFocusMode(prev => !prev)}
         />
       )}
     </AppShell>

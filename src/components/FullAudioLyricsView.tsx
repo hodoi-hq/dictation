@@ -39,8 +39,6 @@ interface FullAudioLyricsViewProps {
   onSwitchMedia: (mode: 'video' | 'audio') => void;
   onReset: () => void;
   onSwitchToDictation: () => void;
-  focusMode: boolean;
-  onToggleFocusMode: () => void;
 }
 
 const formatTime = (seconds: number) => {
@@ -77,8 +75,6 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
   onSwitchMedia,
   onReset,
   onSwitchToDictation,
-  focusMode,
-  onToggleFocusMode,
 }) => {
   const { t } = useI18n();
   const lyricsContainerRef = useRef<HTMLDivElement>(null);
@@ -134,10 +130,11 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {canSwitchMedia && (
             <div className="flex items-center rounded-xl glass-well p-0.5 text-xs">
               <button
+                type="button"
                 onClick={() => onSwitchMedia('video')}
                 className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
                   mediaMode === 'video' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
@@ -146,6 +143,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                 {t('practice.video')}
               </button>
               <button
+                type="button"
                 onClick={() => onSwitchMedia('audio')}
                 className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
                   mediaMode === 'audio' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
@@ -156,32 +154,33 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
             </div>
           )}
           <button
+            type="button"
             onClick={() => setAutoScroll(prev => !prev)}
             aria-pressed={autoScroll}
-            className={`px-3 py-1.5 rounded-xl text-xs transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs border transition-all ${
               autoScroll
-                ? 'glass-pill text-brand-text font-semibold'
-                : 'glass-card text-brand-text-dim hover:text-brand-text'
+                ? 'bg-brand-accent text-white border-brand-accent font-semibold shadow-[0_6px_16px_-6px_rgba(235,84,50,0.55)]'
+                : 'glass-card text-brand-text-dim hover:text-brand-text font-medium'
             }`}
           >
             {t('listen.autoScroll')}
           </button>
-          <button
-            onClick={onSwitchToDictation}
-            className="px-3 py-1.5 rounded-xl text-xs bg-white text-black font-semibold hover:opacity-90 transition-all"
-          >
-            {t('listen.switchToDictation')}
-          </button>
-          <button
-            onClick={onToggleFocusMode}
-            className={`px-3 py-1.5 rounded-xl text-xs transition-all ${
-              focusMode
-                ? 'glass-pill text-brand-text font-semibold'
-                : 'glass-card text-brand-text-dim hover:text-brand-text'
-            }`}
-          >
-            {focusMode ? t('nav.showSidebar') : t('nav.zenMode')}
-          </button>
+          <div className="flex items-center rounded-xl glass-well p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={onSwitchToDictation}
+              className="px-3 py-1 rounded-lg font-medium text-brand-text-dim hover:text-brand-text transition-colors"
+            >
+              {t('practice.dictationTab')}
+            </button>
+            <button
+              type="button"
+              aria-current="page"
+              className="px-3 py-1 rounded-lg font-semibold glass-pill text-brand-text"
+            >
+              {t('practice.listenOnly')}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -197,7 +196,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   <p className="text-xs text-brand-text-dim truncate mt-0.5">{vaultName}</p>
                 </div>
                 {items.length > 0 && (
-                  <span className="shrink-0 font-dot text-base text-brand-accent tabular-nums">
+                  <span className="shrink-0 rounded-full glass-well px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-accent tabular-nums">
                     {String(activeIndex >= 0 ? activeIndex + 1 : 1).padStart(2, '0')} / {items.length}
                   </span>
                 )}
@@ -244,7 +243,7 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
                   }`}>
                     {formatTime(item.startTime)}
                   </span>
-                  <span className="flex-1 min-w-0">
+                  <span className="flex-1 min-w-0 select-text">
                     <span className={`block leading-snug transition-all duration-200 ${
                       isActive
                         ? 'text-base sm:text-lg font-semibold text-brand-text'
@@ -360,21 +359,20 @@ const FullAudioLyricsView: React.FC<FullAudioLyricsViewProps> = ({
               <option value="1.5">1.5x</option>
               <option value="2">2x</option>
             </select>
-            <button
-              onClick={onCycleVolumeBoost}
-              disabled={mediaMode === 'video'}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs transition-colors border ${
-                mediaMode === 'video'
-                  ? 'bg-white/5 text-white/35 border-white/10 cursor-not-allowed'
-                  : volumeBoost > 1
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
-                  : 'bg-white/10 text-white/80 border-white/15 hover:border-white/30'
-              }`}
-              title={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
-            >
-              <SignalIcon className="w-3.5 h-3.5" />
-              <span>{volumeBoost}x</span>
-            </button>
+            {mediaMode === 'audio' && (
+              <button
+                onClick={onCycleVolumeBoost}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs transition-colors border ${
+                  volumeBoost > 1
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                    : 'bg-white/10 text-white/80 border-white/15 hover:border-white/30'
+                }`}
+                title={t('practice.volumeBoostHint', { boost: volumeBoost })}
+              >
+                <SignalIcon className="w-3.5 h-3.5" />
+                <span>{volumeBoost}x</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

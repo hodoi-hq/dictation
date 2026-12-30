@@ -85,6 +85,21 @@ body {
   background-color: var(--color-brand-primary);
   color: var(--color-brand-text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.select-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+img,
+a {
+  -webkit-user-drag: none;
 }
 
 @theme {
@@ -137,14 +152,6 @@ body {
     radial-gradient(54% 48% at 88% 10%, var(--ambient-2), transparent 70%),
     radial-gradient(58% 52% at 74% 96%, var(--ambient-3), transparent 72%);
   background-attachment: fixed;
-}
-
-/* Signature Dot-Matrix LED Numerals */
-.font-dot {
-  font-family: 'Doto', 'JetBrains Mono', ui-monospace, monospace;
-  font-variation-settings: "ROND" 100;
-  font-weight: 700;
-  letter-spacing: 0.02em;
 }
 
 /* Liquid Glass Primitives */
@@ -398,6 +405,12 @@ body {
 
 :root[data-theme="light"] .text-white {
   color: #171614;
+}
+
+/* Preserve crisp white ink on brand-accent filled controls in Light mode */
+:root[data-theme="light"] .bg-brand-accent.text-white,
+:root[data-theme="light"] .bg-brand-accent .text-white {
+  color: #FAF9F6;
 }
 
 :root[data-theme="light"] .text-white\/80,

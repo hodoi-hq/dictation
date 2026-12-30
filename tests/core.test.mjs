@@ -21,6 +21,7 @@ const { normalize, generateDiff, isIgnoredChar } = await import('../src/services
 const { parseSubtitles } = await import('../src/services/srtParserService.ts');
 const { calculateWER, calculateCER } = await import('../src/services/metrics.ts');
 const { VaultService } = await import('../src/services/vaultService.ts');
+const { getYouTubeUrlInfo } = await import('../src/services/youtubeService.ts');
 const { CONSENT_VERSION, generatePkce } = await import('../src/services/hodoiAuth.ts');
 const {
   hashActivityId,
@@ -923,4 +924,36 @@ test('flushActivityQueue leaves events queued on a non-2xx response', async () =
   assert.equal(result.pending, 1);
   assert.match(result.error, /500/);
   assert.equal(getPendingActivityCount(), 1);
+});
+
+test('getYouTubeUrlInfo handles standard videos, query order, playlists, and unembeddable mixes', () => {
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    { type: 'video', id: 'dQw4w9WgXcQ' },
+  );
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://www.youtube.com/watch?si=abc123&v=dQw4w9WgXcQ&t=42'),
+    { type: 'video', id: 'dQw4w9WgXcQ' },
+  );
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1'),
+    { type: 'video', id: 'dQw4w9WgXcQ' },
+  );
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=WL'),
+    { type: 'video', id: 'dQw4w9WgXcQ' },
+  );
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://www.youtube.com/playlist?list=PL1234567890'),
+    { type: 'playlist', id: 'PL1234567890' },
+  );
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://youtu.be/dQw4w9WgXcQ?si=xyz'),
+    { type: 'video', id: 'dQw4w9WgXcQ' },
+  );
+  assert.deepEqual(
+    getYouTubeUrlInfo('https://m.youtube.com/live/dQw4w9WgXcQ'),
+    { type: 'video', id: 'dQw4w9WgXcQ' },
+  );
+  assert.equal(getYouTubeUrlInfo('https://vimeo.com/123456'), null);
 });

@@ -10,7 +10,6 @@ import YoutubeDictationPlayer, { type YoutubeDictationPlayerHandle } from './You
 import {
   CheckIcon,
   XMarkIcon,
-  ChevronDownIcon,
   PlayIcon,
   EyeIcon,
   PauseIcon,
@@ -21,7 +20,8 @@ import {
   ClockIcon,
   CheckCircleIcon,
   SignalIcon,
-  ArrowLeftIcon
+  ArrowLeftIcon,
+  Cog6ToothIcon
 } from './icons';
 import { playSound, correctSoundOptions, incorrectSoundOptions, CorrectSoundName, IncorrectSoundName } from '../assets/sounds';
 import { recordPracticeSession } from '../services/activityService';
@@ -65,8 +65,6 @@ interface VaultPracticeViewProps {
   onUpdateVaultMetadata: (updatedMetadata: VaultMetadata) => void;
   onSwitchToListen: () => void;
   startFresh?: boolean;
-  focusMode: boolean;
-  onToggleFocusMode: () => void;
 }
 
 const formatSegmentTime = (seconds: number) => {
@@ -202,9 +200,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   onReset,
   onUpdateVaultMetadata,
   onSwitchToListen,
-  startFresh = false,
-  focusMode,
-  onToggleFocusMode
+  startFresh = false
 }) => {
   const { t } = useI18n();
   const videoId = vaultItem.youtube_video_id;
@@ -287,6 +283,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   const progressFillRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const cueListRef = useRef<HTMLDivElement>(null);
+  const settingsMenuRef = useRef<HTMLDivElement>(null);
   const playRequestRef = useRef(0);
   const ytSeekPendingRef = useRef<{ until: number; target: number } | null>(null);
   const draftSaveTimerRef = useRef<number | null>(null);
@@ -557,6 +554,24 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
   useEffect(() => {
     localStorage.setItem('dictation-incorrectSound', incorrectSound);
   }, [incorrectSound]);
+
+  useEffect(() => {
+    if (!showAudioSettings) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (settingsMenuRef.current && !settingsMenuRef.current.contains(event.target as Node)) {
+        setShowAudioSettings(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowAudioSettings(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [showAudioSettings]);
 
   useEffect(() => {
     if (!isFinished) {
@@ -1233,11 +1248,41 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
           min="0"
           max="1"
           step="0.01"
-          value={volume}
+          value={isMuted ? 0 : volume}
           onChange={handleVolumeChange}
-          className="w-16 md:w-22 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
+          className="w-16 md:w-20 h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-brand-accent"
           aria-label={t('practice.volumeControl')}
         />
+        <select
+          id="playback-speed"
+          value={playbackSpeed}
+          onChange={handleSpeedChange}
+          className="bg-white/10 text-xs rounded-xl px-2 py-1 border border-white/15 hover:border-white/30 focus:border-brand-accent focus:outline-none text-white"
+          aria-label={t('practice.playbackSpeed')}
+        >
+          <option value="0.25">0.25x</option>
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1">1x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+        </select>
+        {mediaMode === 'audio' && (
+          <button
+            onClick={cycleVolumeBoost}
+            className={`flex items-center gap-1 px-2 py-1 rounded-xl text-xs transition-colors border ${
+              volumeBoost > 1
+                ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                : 'bg-white/10 text-white/80 border-white/15 hover:border-white/30'
+            }`}
+            title={t('practice.volumeBoostHint', { boost: volumeBoost })}
+            aria-label={t('practice.volumeBoostHint', { boost: volumeBoost })}
+          >
+            <SignalIcon className="w-3.5 h-3.5" />
+            <span>{volumeBoost}x</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1283,147 +1328,140 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
             <h2 className="text-sm sm:text-base font-semibold text-brand-text truncate" title={practiceSet.name}>
               {vaultItem.title || vaultItem.id}
             </h2>
-            <span className="shrink-0 font-dot text-base text-brand-accent tabular-nums">
+            <span className="shrink-0 rounded-full glass-well px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-accent tabular-nums">
               {String(currentIndex + 1).padStart(2, '0')} / {practiceSet.items.length}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              onClick={handleSwitchToListen}
-              className="px-3 py-1.5 rounded-xl text-xs glass-card text-brand-text-dim hover:text-brand-text transition-colors"
-              title={t('practice.listenHintTitle')}
-            >
-              {t('practice.listenOnly')}
-            </button>
-            {isVideoActive && (
+          <div className="flex items-center gap-2">
+            <div className="flex items-center rounded-xl glass-well p-0.5 text-xs">
               <button
-                onClick={() => setShowVideo(prev => !prev)}
-                className="px-3 py-1.5 rounded-xl text-xs glass-card text-brand-text-dim hover:text-brand-text transition-colors"
+                type="button"
+                aria-current="page"
+                className="px-3 py-1 rounded-lg font-semibold glass-pill text-brand-text"
               >
-                {showVideo ? t('practice.hideVideo') : t('practice.showVideo')}
+                {t('practice.dictationTab')}
               </button>
-            )}
-            {videoId && hasLocalAudio && (
-              <div className="flex items-center rounded-xl glass-well p-0.5 text-xs">
-                <button
-                  onClick={() => handleMediaModeChange('video')}
-                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                    mediaMode === 'video' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
-                  }`}
-                >
-                  {t('practice.video')}
-                </button>
-                <button
-                  onClick={() => handleMediaModeChange('audio')}
-                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all ${
-                    mediaMode === 'audio' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
-                  }`}
-                >
-                  {t('practice.audio')}
-                </button>
-              </div>
-            )}
-            {videoId && !hasLocalAudio && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-accent/30 bg-brand-accent/10 px-2.5 py-1 text-[11px] font-semibold text-brand-accent">
-                <span className="w-1.5 h-1.5 rounded-full bg-brand-accent" />
-                {t('practice.youtubeStream')}
-              </span>
-            )}
-
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="playback-speed" className="sr-only">{t('practice.playbackSpeed')}</label>
-              <select
-                id="playback-speed"
-                value={playbackSpeed}
-                onChange={handleSpeedChange}
-                className="glass-card text-xs rounded-xl px-2.5 py-1.5 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
+              <button
+                type="button"
+                onClick={handleSwitchToListen}
+                title={t('practice.listenHintTitle')}
+                className="px-3 py-1 rounded-lg font-medium text-brand-text-dim hover:text-brand-text transition-colors"
               >
-                <option value="0.25">0.25x</option>
-                <option value="0.5">0.5x</option>
-                <option value="0.75">0.75x</option>
-                <option value="1">1x</option>
-                <option value="1.25">1.25x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2x</option>
-              </select>
+                {t('practice.listenOnly')}
+              </button>
             </div>
 
-            <button
-              onClick={cycleVolumeBoost}
-              disabled={mediaMode === 'video'}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs transition-colors ${
-                mediaMode === 'video'
-                  ? 'glass-well opacity-45 cursor-not-allowed text-brand-text-dim'
-                  : volumeBoost > 1
-                  ? 'bg-amber-500/15 text-brand-warning border border-brand-warning/40'
-                  : 'glass-card text-brand-text-dim hover:text-brand-text'
-              }`}
-              title={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
-              aria-label={mediaMode === 'video' ? t('practice.volumeBoostAudioOnly') : t('practice.volumeBoostHint', { boost: volumeBoost })}
-            >
-              <SignalIcon className="w-3.5 h-3.5" />
-              <span>{volumeBoost}x</span>
-            </button>
-
-            <div className="relative">
+            <div className="relative" ref={settingsMenuRef}>
               <button
+                type="button"
                 onClick={() => setShowAudioSettings(prev => !prev)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs glass-card text-brand-text-dim hover:text-brand-text transition-colors"
+                aria-expanded={showAudioSettings}
+                aria-label={t('practice.audioSettings')}
                 title={t('practice.audioSettings')}
+                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all border ${
+                  showAudioSettings
+                    ? 'bg-brand-accent text-white border-brand-accent shadow-[0_6px_16px_-6px_rgba(235,84,50,0.55)]'
+                    : 'glass-card text-brand-text-dim hover:text-brand-text'
+                }`}
               >
-                <span>{t('practice.settings')}</span>
-                <ChevronDownIcon className={`w-3.5 h-3.5 transition-transform ${showAudioSettings ? 'rotate-180' : ''}`} />
+                <Cog6ToothIcon className="w-4 h-4" />
               </button>
               {showAudioSettings && (
-                <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-2xl glass-modal p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="correct-sound" className="text-xs text-brand-text-dim">{t('practice.correctSound')}</label>
-                    <div className="flex items-center gap-2">
-                      <CheckIcon className="w-4 h-4 text-brand-success shrink-0" />
-                      <select
-                        id="correct-sound"
-                        value={correctSound}
-                        onChange={(e) => setCorrectSound(e.target.value as CorrectSoundName)}
-                        className="glass-input text-sm rounded-lg p-1 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
-                      >
-                        {Object.entries(correctSoundOptions).map(([key, { name }]) => (
-                          <option key={key} value={key}>{name}</option>
-                        ))}
-                      </select>
+                <div className="absolute right-0 top-full mt-2 z-30 w-72 rounded-2xl glass-modal p-4 space-y-3.5">
+                  {(isVideoActive || (videoId && hasLocalAudio)) && (
+                    <div className="space-y-2.5 pb-3 border-b border-white/[0.08]">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-text-dim">
+                        {t('practice.displayOptions')}
+                      </div>
+                      {videoId && hasLocalAudio && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-brand-text-dim">{t('practice.video')} / {t('practice.audio')}</span>
+                          <div className="flex items-center rounded-lg glass-well p-0.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => handleMediaModeChange('video')}
+                              className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                                mediaMode === 'video' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
+                              }`}
+                            >
+                              {t('practice.video')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMediaModeChange('audio')}
+                              className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                                mediaMode === 'audio' ? 'glass-pill text-brand-text' : 'text-brand-text-dim hover:text-brand-text'
+                              }`}
+                            >
+                              {t('practice.audio')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {isVideoActive && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-brand-text-dim">{showVideo ? t('practice.hideVideo') : t('practice.showVideo')}</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={showVideo}
+                            onClick={() => setShowVideo(prev => !prev)}
+                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                              showVideo ? 'bg-brand-accent' : 'bg-white/15'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                                showVideo ? 'translate-x-4.5' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="incorrect-sound" className="text-xs text-brand-text-dim">{t('practice.incorrectSound')}</label>
-                    <div className="flex items-center gap-2">
-                      <XMarkIcon className="w-4 h-4 text-brand-error shrink-0" />
-                      <select
-                        id="incorrect-sound"
-                        value={incorrectSound}
-                        onChange={(e) => setIncorrectSound(e.target.value as IncorrectSoundName)}
-                        className="glass-input text-sm rounded-lg p-1 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
-                      >
-                        {Object.entries(incorrectSoundOptions).map(([key, { name }]) => (
-                          <option key={key} value={key}>{name}</option>
-                        ))}
-                      </select>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-brand-text-dim">
+                      {t('practice.soundOptions')}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="correct-sound" className="text-xs text-brand-text-dim">{t('practice.correctSound')}</label>
+                      <div className="flex items-center gap-2">
+                        <CheckIcon className="w-4 h-4 text-brand-success shrink-0" />
+                        <select
+                          id="correct-sound"
+                          value={correctSound}
+                          onChange={(e) => setCorrectSound(e.target.value as CorrectSoundName)}
+                          className="glass-input text-xs rounded-lg px-2 py-1 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
+                        >
+                          {Object.entries(correctSoundOptions).map(([key, { name }]) => (
+                            <option key={key} value={key}>{name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="incorrect-sound" className="text-xs text-brand-text-dim">{t('practice.incorrectSound')}</label>
+                      <div className="flex items-center gap-2">
+                        <XMarkIcon className="w-4 h-4 text-brand-error shrink-0" />
+                        <select
+                          id="incorrect-sound"
+                          value={incorrectSound}
+                          onChange={(e) => setIncorrectSound(e.target.value as IncorrectSoundName)}
+                          className="glass-input text-xs rounded-lg px-2 py-1 focus:ring-1 focus:ring-brand-accent focus:outline-none text-brand-text"
+                        >
+                          {Object.entries(incorrectSoundOptions).map(([key, { name }]) => (
+                            <option key={key} value={key}>{name}</option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   </div>
                 </div>
               )}
             </div>
-
-            <button
-              onClick={onToggleFocusMode}
-              className={`px-3 py-1.5 rounded-xl text-xs transition-all ${
-                focusMode
-                  ? 'glass-pill text-brand-text font-semibold'
-                  : 'glass-card text-brand-text-dim hover:text-brand-text'
-              }`}
-              title={focusMode ? t('nav.showSidebar') : t('nav.hideSidebarHint')}
-            >
-              {focusMode ? t('nav.showSidebar') : t('nav.zenMode')}
-            </button>
           </div>
         </div>
 
@@ -1489,6 +1527,10 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               onChange={(e) => setUserInput(e.target.value)}
               placeholder={isEnglishMode ? t('practice.placeholderEn') : t('practice.placeholderZh')}
               disabled={isCorrect || showAnswer}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               rows={2}
               className={`w-full glass-input rounded-xl px-3.5 py-2.5 text-base sm:text-lg text-brand-text placeholder-brand-text-dim focus:outline-none resize-none transition-all duration-200 ${textareaBorderClass} disabled:opacity-60 disabled:cursor-not-allowed`}
             />
@@ -1510,9 +1552,9 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="text-base sm:text-lg font-semibold text-brand-text leading-snug">{currentItem.text}</div>
+                  <div className="select-text text-base sm:text-lg font-semibold text-brand-text leading-snug">{currentItem.text}</div>
                   {currentItem.translation && (
-                    <div className="pt-0.5 border-t border-brand-success/20 text-xs sm:text-sm text-brand-accent leading-snug">
+                    <div className="select-text pt-0.5 border-t border-brand-success/20 text-xs sm:text-sm text-brand-accent leading-snug">
                       {currentItem.translation}
                     </div>
                   )}
@@ -1532,7 +1574,7 @@ const VaultPracticeView: React.FC<VaultPracticeViewProps> = ({
               ) : (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-3">
-                    <div className="text-sm sm:text-base font-semibold text-brand-text min-w-0 truncate">{currentItem.text}</div>
+                    <div className="select-text text-sm sm:text-base font-semibold text-brand-text min-w-0 truncate">{currentItem.text}</div>
                     <button
                       onClick={() => setShowAnswer(false)}
                       className="shrink-0 px-2.5 py-1 rounded-lg glass-well text-[11px] font-semibold text-brand-text-dim hover:text-brand-text transition-colors"

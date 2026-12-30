@@ -127,7 +127,12 @@ const YoutubeImportModal: React.FC<YoutubeImportModalProps> = ({ vaultDir, onClo
             </label>
             <input
               id="youtube-import-url"
-              type="url"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               disabled={importing}

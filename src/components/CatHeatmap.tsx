@@ -86,7 +86,7 @@ const CatHeatmap: React.FC<CatHeatmapProps> = ({ weeks = 26 }) => {
         <h3 className="text-sm font-semibold text-brand-text">{t('heatmap.title')}</h3>
         <div className="flex items-baseline gap-1.5 glass-well px-3 py-1 rounded-full">
           <TrophyIcon className="w-3.5 h-3.5 text-brand-accent self-center" />
-          <span className="font-dot text-lg text-brand-accent leading-none tabular-nums">
+          <span className="font-sans text-base font-bold tracking-tight text-brand-accent leading-none tabular-nums">
             {totalBlocks.toLocaleString()}
           </span>
           <span className="text-[11px] text-brand-text-dim">{t('heatmap.blocksSolved')}</span>

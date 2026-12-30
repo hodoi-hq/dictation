@@ -21,44 +21,74 @@ export const getYoutubeVideoId = (url: string): string | null => {
   return info?.type === 'video' ? info.id : null;
 };
 
+const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const PLAYLIST_ID_RE = /^[a-zA-Z0-9_-]{2,}$/;
+
+const isUnembeddableAutoList = (listId: string): boolean => {
+  const upper = listId.toUpperCase();
+  return upper.startsWith('RD') || upper === 'WL' || upper === 'LL' || upper === 'LM';
+};
+
 /**
  * Extract YouTube URL information (video or playlist)
  */
 export const getYouTubeUrlInfo = (url: string): YouTubeUrlInfo | null => {
-  if (!url) return null;
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
 
   try {
-    // Handle playlist URLs first
-    const playlistPatterns = [
-      /(?:https?:\/\/)?(?:www\.)?youtube\.com\/playlist\?list=([a-zA-Z0-9_-]+)/,
-      /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?.*list=([a-zA-Z0-9_-]+)/
-    ];
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(candidate);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const isYouTubeHost =
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com';
 
-    for (const pattern of playlistPatterns) {
-      const match = url.match(pattern);
-      if (match) {
-        return { type: 'playlist', id: match[1] };
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0];
+      if (seg && VIDEO_ID_RE.test(seg)) {
+        return { type: 'video', id: seg };
+      }
+      return null;
+    }
+
+    if (!isYouTubeHost) return null;
+
+    const listParam = parsed.searchParams.get('list');
+    const vParam = parsed.searchParams.get('v');
+    const segments = parsed.pathname.split('/').filter(Boolean);
+
+    // Explicit /playlist?list=... URL
+    if (segments[0] === 'playlist' && listParam && PLAYLIST_ID_RE.test(listParam) && !isUnembeddableAutoList(listParam)) {
+      return { type: 'playlist', id: listParam };
+    }
+
+    // /watch?v=... (with optional &list=...): prefer playlist only if it's an embeddable user playlist
+    if (segments[0] === 'watch') {
+      if (listParam && PLAYLIST_ID_RE.test(listParam) && !isUnembeddableAutoList(listParam) && !vParam) {
+        return { type: 'playlist', id: listParam };
+      }
+      if (vParam && VIDEO_ID_RE.test(vParam)) {
+        if (listParam && PLAYLIST_ID_RE.test(listParam) && !isUnembeddableAutoList(listParam)) {
+          return { type: 'playlist', id: listParam };
+        }
+        return { type: 'video', id: vParam };
       }
     }
 
-    // Handle video URLs
-    const videoPatterns = [
-      /(?:https?:\/\/)?(?:www\.)?youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})/,
-      /(?:https?:\/\/)?(?:www\.)?youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
-      /(?:https?:\/\/)?(?:www\.)?youtube\.com\/v\/([a-zA-Z0-9_-]{11})/,
-      /(?:https?:\/\/)?youtu\.be\/([a-zA-Z0-9_-]{11})/,
-      /(?:https?:\/\/)?(?:www\.)?youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/
-    ];
-
-    for (const pattern of videoPatterns) {
-      const match = url.match(pattern);
-      if (match) {
-        return { type: 'video', id: match[1] };
-      }
+    // /embed/ID, /v/ID, /shorts/ID, /live/ID
+    if (
+      segments.length >= 2 &&
+      (segments[0] === 'embed' || segments[0] === 'v' || segments[0] === 'shorts' || segments[0] === 'live') &&
+      VIDEO_ID_RE.test(segments[1])
+    ) {
+      return { type: 'video', id: segments[1] };
     }
 
     return null;
-  } catch (error) {
+  } catch {
     return null;
   }
 };

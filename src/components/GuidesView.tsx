@@ -32,7 +32,7 @@ const GuidesView: React.FC<{ onGoToVaults?: () => void }> = ({ onGoToVaults }) =
               { n: '03', title: t('guides.quickStep3Title'), desc: t('guides.quickStep3Desc') },
             ].map((step) => (
               <div key={step.n} className="rounded-xl glass-well p-3.5 text-center space-y-1.5">
-                <div className="font-dot text-2xl text-brand-accent">{step.n}</div>
+                <div className="inline-flex items-center justify-center rounded-full bg-brand-accent/12 px-2.5 py-0.5 font-mono text-xs font-semibold text-brand-accent tabular-nums">{step.n}</div>
                 <div className="text-xs font-semibold text-brand-text">{step.title}</div>
                 <div className="text-[11px] text-brand-text-dim leading-snug">{step.desc}</div>
               </div>
@@ -254,7 +254,7 @@ const GuidesView: React.FC<{ onGoToVaults?: () => void }> = ({ onGoToVaults }) =
 
       <section className="rounded-2xl glass-card overflow-hidden" role="tabpanel">
         <div className="relative min-h-[260px] px-5 sm:px-8 py-7 border-b border-white/[0.06] flex items-center justify-center bg-brand-accent/[0.035]">
-          <span className="absolute top-3.5 right-4 font-dot text-sm text-brand-text-dim glass-pill rounded-full px-3 py-1 tabular-nums">
+          <span className="absolute top-3.5 right-4 font-mono text-xs font-semibold text-brand-text-dim glass-pill rounded-full px-3 py-1 tabular-nums">
             {String(slideIndex + 1).padStart(2, '0')} / {String(totalSlides).padStart(2, '0')}
           </span>
           {activeSlide.visual}

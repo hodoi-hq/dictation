@@ -33,8 +33,6 @@ interface VaultListenViewProps {
   vaultItem: VaultItem;
   onReset: () => void;
   onSwitchToDictation: () => void;
-  focusMode: boolean;
-  onToggleFocusMode: () => void;
 }
 
 const VaultListenView: React.FC<VaultListenViewProps> = ({
@@ -44,8 +42,6 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
   vaultItem,
   onReset,
   onSwitchToDictation,
-  focusMode,
-  onToggleFocusMode,
 }) => {
   const { t } = useI18n();
   const videoId = vaultItem.youtube_video_id;
@@ -519,8 +515,6 @@ const VaultListenView: React.FC<VaultListenViewProps> = ({
           pauseAll();
           onSwitchToDictation();
         }}
-        focusMode={focusMode}
-        onToggleFocusMode={onToggleFocusMode}
       />
     </div>
   );

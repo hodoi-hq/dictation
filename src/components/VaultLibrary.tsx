@@ -292,11 +292,11 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
 
                     <div className="grid grid-cols-2 gap-2.5 mb-3">
                       <div className="text-center p-2.5 glass-well rounded-xl">
-                        <div className="font-dot text-2xl text-brand-text tabular-nums">{total}</div>
+                        <div className="font-sans text-2xl font-bold tracking-tight text-brand-text tabular-nums">{total}</div>
                         <div className="text-[10px] uppercase tracking-wider text-brand-text-dim mt-0.5">{t('vaultLibrary.totalItems')}</div>
                       </div>
                       <div className="text-center p-2.5 glass-well rounded-xl">
-                        <div className="font-dot text-2xl text-brand-success tabular-nums">{completed}</div>
+                        <div className="font-sans text-2xl font-bold tracking-tight text-brand-success tabular-nums">{completed}</div>
                         <div className="text-[10px] uppercase tracking-wider text-brand-text-dim mt-0.5">{t('common.completed')}</div>
                       </div>
                     </div>
@@ -396,6 +396,8 @@ const VaultLibrary: React.FC<VaultLibraryProps> = ({
               <input
                 id="vault-modal-name"
                 type="text"
+                autoComplete="off"
+                spellCheck={false}
                 value={createName}
                 onChange={(e) => setCreateName(e.target.value)}
                 placeholder={t('onboarding.vaultNamePlaceholder')}

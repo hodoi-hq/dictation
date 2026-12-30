@@ -553,7 +553,8 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                           ? aiConfig.api_key_masked
                           : t('settings.aiApiKeyPlaceholder')
                       }
-                      autoComplete="off"
+                      autoComplete="new-password"
+                      spellCheck={false}
                       className={`${fieldClass} min-w-0 flex-1`}
                     />
                     {aiConfig?.has_api_key && (
@@ -584,6 +585,8 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   id="ai-model"
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={aiProvider === 'kilo' ? AI_PROVIDER_DEFAULTS.kilo.defaultModel : aiModel}
                   onChange={(event) => {
                     setAiModel(event.target.value);
@@ -605,7 +608,12 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                   </label>
                   <input
                     id="ai-base-url"
-                    type="url"
+                    type="text"
+                    inputMode="url"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
                     value={aiBaseUrl}
                     onChange={(event) => {
                       setAiBaseUrl(event.target.value);

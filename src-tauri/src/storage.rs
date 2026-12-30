@@ -1088,7 +1088,13 @@ fn import_vault_from_zip_inner(
         {
             return Err("Security check failed: zip archive contains a symbolic link.".to_string());
         }
-        let raw = entry.name().to_string();
+        let raw = entry
+            .name()
+            .map_err(|_| {
+                "Security check failed: zip archive contains an invalid or inconsistent entry name."
+                    .to_string()
+            })?
+            .into_owned();
         let parts = validate_zip_path_parts(&raw)?;
         if entry.is_dir() || raw.ends_with('/') {
             continue;
@@ -1396,7 +1402,7 @@ mod tests {
         let mut archive = ZipArchive::new(file).unwrap();
         let mut names = Vec::new();
         for index in 0..archive.len() {
-            names.push(archive.by_index(index).unwrap().name().to_string());
+            names.push(archive.by_index(index).unwrap().name().unwrap().into_owned());
         }
         names.sort();
         names
@@ -1407,7 +1413,7 @@ mod tests {
         let mut archive = ZipArchive::new(file).unwrap();
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).unwrap();
-            if entry.name() == wanted {
+            if entry.name().unwrap().as_ref() == wanted {
                 let mut text = String::new();
                 entry.read_to_string(&mut text).unwrap();
                 return text;
